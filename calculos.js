@@ -55,8 +55,16 @@ export function leerMonto(s) {
 const dos = (n) => String(n).padStart(2, '0');
 export function iso(d) { return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()); }
 export function desdeIso(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
-export function hoy(ahora = new Date()) { return iso(ahora); }
-export function horaActual(ahora = new Date()) { return dos(ahora.getHours()) + ':' + dos(ahora.getMinutes()); }
+/* «Hoy» y «ahora» siempre en hora de Chile, aunque el aparato tenga otra zona horaria (así calza con la caja de la base). */
+function enChile(d) {
+  try {
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+    const g = (t) => p.find((x) => x.type === t).value;
+    return { fecha: g('year') + '-' + g('month') + '-' + g('day'), hora: g('hour') + ':' + g('minute') };
+  } catch (e) { return { fecha: iso(d), hora: dos(d.getHours()) + ':' + dos(d.getMinutes()) }; }
+}
+export function hoy(ahora = new Date()) { return enChile(ahora).fecha; }
+export function horaActual(ahora = new Date()) { return enChile(ahora).hora; }
 export function sumarDias(s, n) { const d = desdeIso(s); d.setDate(d.getDate() + n); return iso(d); }
 export function lunesDe(s) { const d = desdeIso(s); const atras = (d.getDay() + 6) % 7; return sumarDias(s, -atras); }
 export function diaSemana(s) { return desdeIso(s).getDay(); } // 0 = domingo
@@ -73,9 +81,11 @@ export function deMin(m) { return dos(Math.floor(m / 60)) + ':' + dos(m % 60); }
 export function horaFin(cita) { return deMin(aMin(cita.hora) + (cita.duracion || 60)); }
 /* Horas en que se puede agendar ese día, cada `intervalo` minutos. */
 export function horasDelDia(config, fecha) {
-  const cierre = diaSemana(fecha) === 0 ? config.cierreDomingo : config.cierre;
+  const domingo = diaSemana(fecha) === 0;
+  const apertura = (domingo && config.aperturaDomingo) || config.apertura;
+  const cierre = (domingo && config.cierreDomingo) || config.cierre;
   const out = [];
-  for (let m = aMin(config.apertura); m < aMin(cierre); m += config.intervalo || 30) out.push(deMin(m));
+  for (let m = aMin(apertura); m < aMin(cierre); m += config.intervalo || 30) out.push(deMin(m));
   return out;
 }
 export function seCruzan(a, b) {
@@ -165,13 +175,14 @@ export function comisionesDia(movimientos, trabajadores, fecha) {
     }
   }
   /* Pago fijo por día: si la trabajadora cobra un monto fijo y atendió ese día, se le propone ese monto
-     en vez del porcentaje (al registrar el pago se puede cambiar). */
+     en vez del porcentaje (al registrar el pago se puede cambiar). Si no tuvo citas a su nombre (por ejemplo,
+     el bañador que baña en citas de otras) y se le pagó con «Trabajó este día», cuenta lo que se le pagó. */
   for (const f of filas.values()) {
     const t = trabajadores.find((x) => x.id === f.id);
-    if (t && t.pagoTipo === 'fijo' && f.atenciones > 0) {
+    if (t && t.pagoTipo === 'fijo' && (f.atenciones > 0 || f.pagado > 0)) {
       f.fijo = Number(t.pagoFijoDia) || 0;
-      f.comision = f.fijo;
-      f.local = f.generado - f.fijo;
+      f.comision = f.atenciones > 0 ? f.fijo : f.pagado;
+      f.local = f.generado - f.comision;
     }
   }
   const lista = [...filas.values()].filter((f) => f.activo || f.generado > 0 || f.pagado > 0);

@@ -569,3 +569,6 @@ body[data-rol="trabajador"] [data-acc="agendar"],body[data-rol="trabajador"] [da
 .seg-estado .se-no_vino[aria-pressed="true"]{background:var(--rojo-suave);color:var(--rojo);border-color:var(--rojo)}
 .al-falta{background:var(--rojo-suave);color:var(--rojo)}
 .menu a[hidden]{display:none!important}
+
+/* Mientras se lee la cuenta, el menú no muestra secciones que después se ocultan. */
+body:not([data-rol]) .menu{visibility:hidden}

@@ -166,14 +166,14 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
       const desde = C.sumarDias(C.hoy(), -DIAS_ATRAS);
       const [cfg, trabs, servs, tuts, mascs, citas, movs, arts, ents] = await Promise.all([
         s.from('config').select('*').eq('id', 1).maybeSingle(),
-        todas(() => s.from('trabajadores').select('*').order('creado')),
-        todas(() => s.from('servicios').select('*').order('orden').order('nombre')),
-        todas(() => s.from('tutores').select('*').order('nombre')),
-        todas(() => s.from('mascotas').select('*').order('nombre')),
-        todas(() => s.from('citas').select('*').gte('fecha', desde).order('fecha').order('hora')),
-        todas(() => s.from('movimientos').select('*').is('anulado_en', null).gte('fecha', desde).order('fecha').order('hora')),
-        todas(() => s.from('articulos').select('*').order('nombre')),
-        todas(() => s.from('entradas').select('*').gte('fecha', desde).order('fecha', { ascending: false }))
+        todas(() => s.from('trabajadores').select('*').order('creado').order('id')),
+        todas(() => s.from('servicios').select('*').order('orden').order('nombre').order('id')),
+        todas(() => s.from('tutores').select('*').order('nombre').order('id')),
+        todas(() => s.from('mascotas').select('*').order('nombre').order('id')),
+        todas(() => s.from('citas').select('*').gte('fecha', desde).order('fecha').order('hora').order('id')),
+        todas(() => s.from('movimientos').select('*').is('anulado_en', null).gte('fecha', desde).order('fecha').order('hora').order('id')),
+        todas(() => s.from('articulos').select('*').order('nombre').order('id')),
+        todas(() => s.from('entradas').select('*').gte('fecha', desde).order('fecha', { ascending: false }).order('id'))
       ]);
       const movimientos = movs.map(aMovimiento);
       const cobros = new Map(movimientos.filter((m) => m.origen === 'servicio' && m.citaId).map((m) => [m.citaId, m]));

@@ -366,7 +366,7 @@ function hojaCita(id) {
       (c.notas ? '<div class="ancho"><dt>Notas</dt><dd>' + esc(c.notas) + '</dd></div>' : '') +
     '</dl>' +
     '<h3 class="h-sec">Estado</h3>' +
-    '<div class="seg seg-estado" role="group" aria-label="Estado de la cita">' + C.ESTADOS.filter((e) => !trab || e.id === 'atencion' || e.id === 'finalizada' || e.id === c.estado).map((e) => '<button type="button" class="se-' + e.id + '" data-acc="estado" data-id="' + c.id + '" data-estado="' + e.id + '" aria-pressed="' + (c.estado === e.id) + '">' + e.nombre + '</button>').join('') + '</div>' +
+    '<div class="seg seg-estado" role="group" aria-label="Estado de la cita">' + C.ESTADOS.filter((e) => !trab || e.id === c.estado || (c.estado === 'agendada' && (e.id === 'atencion' || e.id === 'finalizada')) || (c.estado === 'atencion' && e.id === 'finalizada')).map((e) => '<button type="button" class="se-' + e.id + '" data-acc="estado" data-id="' + c.id + '" data-estado="' + e.id + '" aria-pressed="' + (c.estado === e.id) + '">' + e.nombre + '</button>').join('') + '</div>' +
     cobro +
     (!c.cobro && !trab ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="editarCita" data-id="' + c.id + '">Cambiar día, hora o servicio</button></div>' : '') +
     '<h3 class="h-sec">Últimas atenciones de ' + esc(m.nombre) + '</h3>' + historialMini(m.id, 3, c.id),
@@ -457,7 +457,7 @@ function hojaAgendar(pre = {}) {
         const tId = form.trabajadorId.value;
         const out = $('[data-cruce]', p);
         if (!s || !tId) { out.textContent = ''; return []; }
-        const nueva = { hora: form.hora.value, duracion: s.duracion };
+        const nueva = { hora: form.hora.value, duracion: Number((s.duraciones || {})[tamanoActual()]) || s.duracion };
         const cruces = S.citas.filter((c) => c.fecha === form.fecha.value && c.trabajadorId === tId && !inactiva(c) && (!edit || c.id !== edit.id) && C.seCruzan(c, nueva));
         out.innerHTML = cruces.length ? I.alerta + '<span>' + esc(M.trab.get(tId).nombre) + ' ya tiene ' + cruces.map((c) => esc(citaInfo(c).m.nombre) + ' de ' + c.hora + ' a ' + C.horaFin(c)).join(' y ') + '.</span>' : '';
         return cruces;
@@ -549,6 +549,8 @@ function hojaAgendar(pre = {}) {
           const tutor = await D.guardarTutor({ nombre: f.nt_nombre, telefono: f.nt_tel });
           const masc = await D.guardarMascota({ tutorId: tutor.id, nombre: f.nm_nombre, especie: f.nm_especie, tamano: f.nm_tamano, raza: f.nm_raza, comportamiento: 'tranquilo' });
           mascotaId = masc.id;
+          // Si después falla la cita (sin internet, por ejemplo), al reintentar no se vuelven a crear.
+          st.nuevo = false; st.mascotaId = masc.id;
         }
         const cita = await D.guardarCita({ id: edit ? edit.id : undefined, fecha: f.fecha, hora: f.hora, mascotaId, servicioId: f.servicioId, trabajadorId: f.trabajadorId, precio: f.precio, notas: f.notas });
         cerrarHoja();
@@ -847,17 +849,21 @@ function vistaComisiones() {
       '<div class="kpi kpi-trab"><span>Para las trabajadoras</span><b>' + C.pesos(T.comision) + '</b><small>' + (T.pendiente ? 'falta pagar ' + C.pesos(T.pendiente) : (T.comision ? 'todo pagado' : 'sin comisiones')) + '</small></div>' +
       '<div class="kpi kpi-neto"><span>Para la peluquería</span><b>' + C.pesos(T.local) + '</b><small>lo que queda</small></div>' +
     '</div>' +
-    '<p class="cuadra">' + C.pesos(T.comision) + ' para las trabajadoras + ' + C.pesos(T.local) + ' para la peluquería = ' + C.pesos(T.generado) + ' cobrados en servicios</p>' +
+    '<p class="cuadra">' + C.pesos(T.comision) + ' para las trabajadoras ' + (T.local < 0 ? '− ' + C.pesos(-T.local) + ' que pone la peluquería' : '+ ' + C.pesos(T.local) + ' para la peluquería') + ' = ' + C.pesos(T.generado) + ' cobrados en servicios</p>' +
     '<div class="grilla-trab">' + r.filas.map((x) => tarjetaPago(x, false)).join('') + '</div>' +
-    '<p class="nota">La comisión se calcula sobre lo cobrado en cada servicio, con el porcentaje que tenía la trabajadora al cobrarlo (se cambia en Ajustes). A quien se le paga un fijo por día se le propone ese monto si atendió ese día. Las ventas de artículos no dan comisión. Al registrar un pago, sale de la caja de hoy y el monto se puede cambiar.</p>';
+    '<p class="nota">La comisión se calcula sobre lo cobrado en cada servicio, con el porcentaje que tenía la trabajadora al cobrarlo (se cambia en Ajustes). A quien se le paga un fijo por día se le propone ese monto si atendió ese día; si vino pero no tuvo citas a su nombre (por ejemplo, si solo bañó), use «Trabajó este día». Las ventas de artículos no dan comisión. Al registrar un pago, sale de la caja de hoy y el monto se puede cambiar.</p>';
 }
 function tarjetaPago(x, trab) {
-      const pct = x.fijo !== undefined ? 'fijo ' + C.pesos(x.fijo) : x.porcentajes.length ? x.porcentajes.map((p) => p + ' %').join(' / ') : x.pctActual + ' %';
+      const tt = M.trab.get(x.id);
+      const esFijo = !!tt && tt.pagoTipo === 'fijo';
+      const pct = x.fijo !== undefined ? 'fijo ' + C.pesos(x.fijo) : esFijo ? 'fijo ' + C.pesos(tt.pagoFijoDia) : x.porcentajes.length ? x.porcentajes.map((p) => p + ' %').join(' / ') : x.pctActual + ' %';
       const estado = trab
         ? (x.pendiente > 0 ? '<p class="nota">Por pagar: <b>' + C.pesos(x.pendiente) + '</b>' + (x.pagado ? ' (ya se le pagó ' + C.pesos(x.pagado) + ')' : '') + '</p>' : x.pagado > 0 ? '<p class="pagado-ok">' + I.check + 'Pagado ' + C.pesos(x.pagado) + '</p>' : '<p class="nota">Sin atenciones cobradas este día.</p>')
         : x.pendiente > 0
         ? '<button type="button" class="btn btn-p btn-ancho" data-acc="pagar" data-id="' + x.id + '" data-monto="' + x.pendiente + '">Registrar pago de ' + C.pesos(x.pendiente) + '</button>' + (x.pagado ? '<p class="nota">Ya se le pagó ' + C.pesos(x.pagado) + '.</p>' : '')
-        : (x.comision > 0 ? '<p class="pagado-ok">' + I.check + 'Pagado ' + C.pesos(x.pagado) + '</p>' : '<p class="nota">Sin atenciones cobradas este día.</p>');
+        : esFijo && x.atenciones === 0 && x.pagado === 0
+        ? '<button type="button" class="btn btn-o btn-ancho" data-acc="pagar" data-id="' + x.id + '" data-monto="' + (Number(tt.pagoFijoDia) || 0) + '">Trabajó este día: pagar ' + C.pesos(tt.pagoFijoDia) + '</button><p class="nota">No tiene citas a su nombre este día. Si vino a trabajar (por ejemplo, a bañar), registre su pago.</p>'
+        : (x.comision > 0 || x.pagado > 0 ? '<p class="pagado-ok">' + I.check + 'Pagado ' + C.pesos(x.pagado) + '</p>' : '<p class="nota">Sin atenciones cobradas este día.</p>');
       return '<section class="tarjeta trab-card" style="--tc:' + esc(x.color) + '">' +
         '<div class="trab-cab"><i class="punto grande"></i><h2>' + esc(x.nombre) + '</h2><span class="pct">' + esc(pct) + '</span></div>' +
         '<div class="a-pagar"><span>A pagarle</span><b>' + C.pesos(x.comision) + '</b></div>' +
@@ -874,7 +880,7 @@ function hojaPagar(trabajadorId, monto) {
   const dia = ui.fechaCom;
   abrirHoja('Pagar a ' + t.nombre,
     '<form class="form" novalidate>' +
-      '<p class="resumen-cobro">Comisión del trabajo del ' + esc(C.nombreDia(dia).toLowerCase()) + ' ' + C.ddmm(dia) + '.</p>' +
+      '<p class="resumen-cobro">' + (t.pagoTipo === 'fijo' ? 'Pago fijo por el día ' : 'Comisión del trabajo del ') + esc(C.nombreDia(dia).toLowerCase()) + ' ' + C.ddmm(dia) + '.</p>' +
       '<label class="campo"><span>Monto</span><span class="con-peso"><input name="monto" inputmode="numeric" autocomplete="off" value="' + miles(monto) + '"></span></label>' +
       '<fieldset class="campo"><legend>Pagado con</legend>' + opcionesMetodo('metodo', 'efectivo') + '</fieldset>' +
       '<p class="error" role="alert"></p>' +
@@ -1013,7 +1019,7 @@ function hojaTrabajadora(t) {
     });
 }
 function hojaServicio(s) {
-  const duraciones = [30, 45, 60, 90, 120, 150, 180];
+  const duraciones = [...new Set([15, 30, 45, 60, 90, 105, 120, 150, 165, 180, ...(s ? [s.duracion] : [])])].sort((a, b) => a - b);
   abrirHoja(s ? 'Editar servicio' : 'Agregar servicio',
     '<form class="form" novalidate>' +
       '<label class="campo"><span>Nombre</span><input name="nombre" value="' + esc(s ? s.nombre : '') + '" autocomplete="off" autofocus></label>' +
@@ -1203,6 +1209,7 @@ $('[data-login]').addEventListener('submit', async (ev) => {
     mostrarLogin(false);
     await arrancar();
   } catch (e) {
+    mostrarLogin(true);
     err.textContent = e.message || 'No se pudo entrar.';
   } finally {
     btn.disabled = false;
