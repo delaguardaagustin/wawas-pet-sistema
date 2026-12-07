@@ -568,3 +568,4 @@ body[data-rol="trabajador"] [data-acc="agendar"],body[data-rol="trabajador"] [da
 .dchip.est-no_vino .dchip-l1{text-decoration:line-through}
 .seg-estado .se-no_vino[aria-pressed="true"]{background:var(--rojo-suave);color:var(--rojo);border-color:var(--rojo)}
 .al-falta{background:var(--rojo-suave);color:var(--rojo)}
+.menu a[hidden]{display:none!important}

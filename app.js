@@ -353,7 +353,7 @@ function hojaCita(id) {
   abrirHoja(m.nombre + ' · ' + C.nombreDiaCorto(c.fecha) + ' ' + C.ddmm(c.fecha) + ' ' + c.hora,
     '<div class="det-masc">' +
       '<span class="det-icono">' + iconoEspecie(m) + '</span>' +
-      '<div><b>' + esc(m.nombre) + '</b><small>' + esc([m.raza, C.NOMBRE_TAMANO[m.tamano], m.peso ? String(m.peso).replace('.', ',') + ' kg' : ''].filter(Boolean).join(' · ')) + '</small><small>Tutor: ' + esc(t.nombre) + (t.telefono ? ' · ' + esc(C.telefonoBonito(t.telefono)) : '') + '</small></div>' +
+      '<div><b>' + esc(m.nombre) + '</b><small>' + esc([m.raza, C.NOMBRE_TAMANO[m.tamano], m.peso ? String(m.peso).replace('.', ',') + ' kg' : ''].filter(Boolean).join(' · ')) + '</small>' + (t.nombre ? '<small>Tutor: ' + esc(t.nombre) + (t.telefono ? ' · ' + esc(C.telefonoBonito(t.telefono)) : '') + '</small>' : '') + '</div>' +
     '</div>' +
     '<div class="fila-botones">' + botonWa(t, mensajeCita(c)) + botonTel(t) + '<a class="btn btn-o" href="#mascota/' + m.id + '">Ver ficha</a></div>' +
     cajaAlertas(m) +
