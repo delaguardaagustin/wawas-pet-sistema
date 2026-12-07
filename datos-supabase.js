@@ -91,6 +91,8 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
     perfil = { nombre: f.nombre, rol: f.rol, trabajadorId: f.trabajador_id || '' };
     api.rol = perfil.rol;
     api.perfil = { ...perfil };
+    /* Las cuentas parten con una clave común; hasta que cada persona ponga la suya se le ofrece cambiarla. */
+    api.clavePropia = !!(u.user.user_metadata && u.user.user_metadata.clave_propia);
     return perfil;
   }
   const esAdmin = () => perfil && perfil.rol === 'admin';
@@ -156,7 +158,28 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
     async salir() {
       const s = await cliente();
       await s.auth.signOut();
-      perfil = null; api.rol = null; api.perfil = null;
+      perfil = null; api.rol = null; api.perfil = null; api.clavePropia = false;
+    },
+    /* Cambia la clave de la cuenta con la que se entró. Pide la actual para que nadie la cambie
+       en un aparato que quedó con la sesión abierta. */
+    async cambiarClave({ actual, nueva, repetir } = {}) {
+      const s = await cliente();
+      const { data: u } = await s.auth.getUser();
+      if (!u || !u.user) throw fallo('La sesión se cerró. Vuelva a entrar.');
+      if (!actual) throw fallo('Escriba su clave actual.', 'actual');
+      if (!nueva || String(nueva).length < 8) throw fallo('La clave nueva debe tener al menos 8 caracteres.', 'nueva');
+      if (/^(\d)\1+$|^(0123456789|123456789|12345678|87654321)$/.test(String(nueva))) throw fallo('Esa clave es muy fácil de adivinar. Elija otra.', 'nueva');
+      if (nueva === actual) throw fallo('La clave nueva debe ser distinta de la actual.', 'nueva');
+      if (nueva !== repetir) throw fallo('Las dos claves nuevas no son iguales.', 'repetir');
+      const r = await s.auth.signInWithPassword({ email: u.user.email, password: actual });
+      if (r.error) throw fallo(/invalid login/i.test(r.error.message) ? 'La clave actual no es correcta.' : traducir(r.error).message, 'actual');
+      const { error } = await s.auth.updateUser({ password: nueva, data: { clave_propia: true } });
+      if (error) {
+        throw fallo(/different from the old/i.test(error.message) ? 'La clave nueva debe ser distinta de la actual.'
+          : /weak|short|at least/i.test(error.message) ? 'Esa clave es muy débil. Use al menos 8 caracteres, mezclando letras y números.'
+          : traducir(error).message, 'nueva');
+      }
+      api.clavePropia = true;
     },
 
     /* ---------- Lectura: todo lo que la cuenta puede ver ---------- */

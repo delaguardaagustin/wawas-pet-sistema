@@ -1158,7 +1158,7 @@ function render() {
   const pago = $('.menu a[data-vista="comisiones"] span');
   if (pago) pago.textContent = trab ? 'Mi pago' : 'Pagos';
   $$('[data-ajustes]').forEach((a) => { a.hidden = trab; });
-  $$('[data-salir]').forEach((x) => { x.hidden = D.modo !== 'real'; });
+  $$('[data-salir], [data-clave], [data-sesion]').forEach((x) => { x.hidden = D.modo !== 'real'; });
   const quien = $('[data-quien]');
   if (quien) quien.textContent = D.perfil ? D.perfil.nombre : '';
   $('.fab').hidden = ui.vista !== 'agenda' || trab;
@@ -1237,6 +1237,32 @@ document.addEventListener('click', async (ev) => {
   mostrarLogin(true);
 });
 
+/* Cambiar la clave propia (modo real). Si la cuenta sigue con la clave inicial, se ofrece al entrar. */
+function hojaClave(primeraVez = false) {
+  abrirHoja('Cambiar mi clave',
+    '<form class="form" novalidate>' +
+      (primeraVez ? '<p class="nota">Su cuenta todavía tiene la clave inicial, que es la misma para todo el equipo. Ponga una clave solo suya para que nadie más entre con su cuenta.</p>' : '') +
+      '<label class="campo"><span>Clave actual</span><input name="actual" type="password" autocomplete="current-password" autofocus></label>' +
+      '<label class="campo"><span>Clave nueva</span><input name="nueva" type="password" autocomplete="new-password" minlength="8"></label>' +
+      '<label class="campo"><span>Repita la clave nueva</span><input name="repetir" type="password" autocomplete="new-password" minlength="8"></label>' +
+      '<p class="nota">Al menos 8 caracteres. Mejor si mezcla letras y números.</p>' +
+      '<p class="error" role="alert"></p>' +
+      '<button class="btn btn-p btn-ancho btn-grande" type="submit">Guardar mi clave nueva</button>' +
+      (primeraVez ? '<button class="btn-link" type="button" data-cerrar>Más tarde</button>' : '') +
+    '</form>',
+    (p) => {
+      formulario($('form', p), async (f) => {
+        await D.cambiarClave(f);
+        cerrarHoja();
+        aviso('Listo: su clave nueva quedó guardada.');
+      });
+    });
+}
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('[data-clave]') || !S || D.modo !== 'real') return;
+  hojaClave(false);
+});
+
 /* Con varias personas usando el sistema a la vez, se vuelve a leer al volver a la pestaña y cada minuto
    (solo si no hay una hoja abierta, para no interrumpir lo que se está anotando). */
 async function refrescarSiSePuede() {
@@ -1252,6 +1278,7 @@ async function arrancar() {
   indexar();
   if (window.matchMedia('(max-width: 899px)').matches) ui.modo = 'dia';
   render();
+  if (D.modo === 'real' && !D.clavePropia) hojaClave(true);
 }
 (async function iniciar() {
   try {
