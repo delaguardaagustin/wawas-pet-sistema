@@ -14,7 +14,8 @@ export const ESTADOS = [
   { id: 'agendada', nombre: 'Agendada' },
   { id: 'atencion', nombre: 'En atención' },
   { id: 'finalizada', nombre: 'Finalizada' },
-  { id: 'cancelada', nombre: 'Cancelada' }
+  { id: 'cancelada', nombre: 'Cancelada' },
+  { id: 'no_vino', nombre: 'No vino' }
 ];
 export const NOMBRE_ESTADO = Object.fromEntries(ESTADOS.map((e) => [e.id, e.nombre]));
 
@@ -161,6 +162,16 @@ export function comisionesDia(movimientos, trabajadores, fecha) {
     }
     if (mv.tipo === 'egreso' && mv.origen === 'comision' && (mv.diaComision || mv.fecha) === fecha) {
       fila(mv.trabajadorId).pagado += Number(mv.monto) || 0;
+    }
+  }
+  /* Pago fijo por día: si la trabajadora cobra un monto fijo y atendió ese día, se le propone ese monto
+     en vez del porcentaje (al registrar el pago se puede cambiar). */
+  for (const f of filas.values()) {
+    const t = trabajadores.find((x) => x.id === f.id);
+    if (t && t.pagoTipo === 'fijo' && f.atenciones > 0) {
+      f.fijo = Number(t.pagoFijoDia) || 0;
+      f.comision = f.fijo;
+      f.local = f.generado - f.fijo;
     }
   }
   const lista = [...filas.values()].filter((f) => f.activo || f.generado > 0 || f.pagado > 0);

@@ -300,7 +300,9 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
         if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw fallo('El porcentaje debe estar entre 0 y 100.', 'comision');
         let x = t.id && e.trabajadores.find((o) => o.id === t.id);
         if (!x) { x = { id: uid('t'), color: COLORES[e.trabajadores.length % COLORES.length] }; e.trabajadores.push(x); }
-        Object.assign(x, { nombre, comision: pct, activo: t.activo !== false });
+        const pagoTipo = t.pagoTipo === 'fijo' ? 'fijo' : 'porcentaje';
+        const pagoFijoDia = pagoTipo === 'fijo' ? montoValido(t.pagoFijoDia, 'pagoFijoDia') : (Number(x.pagoFijoDia) || 0);
+        Object.assign(x, { nombre, comision: pct, activo: t.activo !== false, pagoTipo, pagoFijoDia });
         return x;
       });
     },

@@ -22,6 +22,15 @@ const ui = {
 };
 let hojaActual = null; // { tipo: 'cita', id } para refrescar la hoja abierta
 
+/* Cuenta de trabajador (modo real): ve solo su agenda, las mascotas que atiende y su pago del día. */
+const esTrab = () => !!(D && D.rol === 'trabajador');
+const VISTAS_TRAB = new Set(['agenda', 'mascota', 'comisiones']);
+const SOLO_ADMIN = new Set(['agendar', 'agendarEn', 'editarCita', 'cobrar', 'finalizarSinCobro', 'anularMov', 'nuevoTutor', 'editarTutor',
+  'nuevaMascota', 'editarMascota', 'gasto', 'vender', 'ingreso', 'nuevoArticulo', 'editarArticulo', 'pagar', 'editarTrab', 'editarServ', 'reiniciar']);
+/* Cita que ya no cuenta: cancelada o la mascota no vino. */
+const inactiva = (c) => c.estado === 'cancelada' || c.estado === 'no_vino';
+const faltas = (mascotaId) => S.citas.filter((c) => c.mascotaId === mascotaId && c.estado === 'no_vino').length;
+
 /* ---------- Íconos ---------- */
 const svg = (d) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
 const I = {
@@ -136,6 +145,12 @@ function alertas(m) {
   if (m.comportamiento === 'dificil') out.push({ clase: 'dificil', corto: 'Difícil', largo: 'Comportamiento: difícil / agresivo' });
   if (m.alergias) out.push({ clase: 'alergia', corto: 'Alergia', largo: 'Alergia: ' + m.alergias });
   if (m.medicas) out.push({ clase: 'medica', corto: 'Cuidado médico', largo: 'Cuidado médico: ' + m.medicas });
+  const nf = faltas(m.id);
+  if (nf > 0) {
+    const tope = Number(S.config.faltasParaAbono) || 3;
+    out.push({ clase: 'falta', corto: nf + (nf === 1 ? ' falta' : ' faltas'),
+      largo: 'No vino ' + nf + (nf === 1 ? ' vez' : ' veces') + (nf >= tope ? ': pedir abono antes de agendar.' : '.') });
+  }
   return out;
 }
 const chipsAlerta = (m) => alertas(m).map((a) => '<span class="alerta-chip al-' + a.clase + '">' + esc(a.corto) + '</span>').join('');
@@ -175,17 +190,23 @@ function filtroTrabajadoras() {
 }
 function resumenCitas(lista) {
   const n = (e) => lista.filter((c) => c.estado === e).length;
-  const activas = lista.filter((c) => c.estado !== 'cancelada').length;
+  const activas = lista.filter((c) => !inactiva(c)).length;
   const porCobrar = lista.filter((c) => c.estado === 'finalizada' && !c.cobro).length;
   const partes = [activas + (activas === 1 ? ' cita' : ' citas')];
   if (n('finalizada')) partes.push(n('finalizada') + ' finalizada' + (n('finalizada') > 1 ? 's' : ''));
   if (n('atencion')) partes.push(n('atencion') + ' en atención');
   if (porCobrar) partes.push(porCobrar + ' por cobrar');
   if (n('cancelada')) partes.push(n('cancelada') + ' cancelada' + (n('cancelada') > 1 ? 's' : ''));
+  if (n('no_vino')) partes.push(n('no_vino') + ' no vino');
   return partes.join(' · ');
 }
 function accionRapida(c) {
   const { t } = citaInfo(c);
+  if (esTrab()) {
+    if (c.estado === 'agendada') return '<div class="cita-acc"><button type="button" class="btn btn-o" data-acc="estado" data-id="' + c.id + '" data-estado="atencion">Iniciar atención</button></div>';
+    if (c.estado === 'atencion') return '<div class="cita-acc"><button type="button" class="btn btn-p" data-acc="estado" data-id="' + c.id + '" data-estado="finalizada">Terminé</button></div>';
+    return '';
+  }
   if (c.estado === 'agendada') {
     return '<div class="cita-acc"><button type="button" class="btn btn-o" data-acc="estado" data-id="' + c.id + '" data-estado="atencion">Iniciar atención</button>' + botonWa(t, mensajeCita(c), 'Confirmar', 'btn btn-wa-o') + '</div>';
   }
@@ -226,7 +247,7 @@ function agendaMovil(dias) {
     '</div>' +
     '<div class="tira-dias" role="tablist" aria-label="Días de la semana">' +
       dias.map((d) => {
-        const n = citasDelDia(d).filter((c) => c.estado !== 'cancelada').length;
+        const n = citasDelDia(d).filter((c) => !inactiva(c)).length;
         return '<button type="button" role="tab" class="tira-dia' + (d === hoy ? ' es-hoy' : '') + '" aria-selected="' + (d === ui.fecha) + '" data-acc="agDia" data-fecha="' + d + '"><span>' + C.nombreDiaCorto(d) + '</span><b>' + d.slice(8) + '</b><small>' + (n || '–') + '</small></button>';
       }).join('') +
     '</div>' +
@@ -240,7 +261,7 @@ function agendaSemana(dias) {
   return '<div class="gs" style="--dias:7">' +
     '<div class="gs-esq">Trabajadora</div>' +
     dias.map((d) => {
-      const n = citasDelDia(d).filter((c) => c.estado !== 'cancelada').length;
+      const n = citasDelDia(d).filter((c) => !inactiva(c)).length;
       return '<button type="button" class="gs-dia' + (d === hoy ? ' es-hoy' : '') + '" data-acc="agVerDia" data-fecha="' + d + '" title="Ver el día por horas"><b>' + C.nombreDiaCorto(d) + ' ' + C.ddmm(d) + '</b><small>' + n + (n === 1 ? ' cita' : ' citas') + '</small></button>';
     }).join('') +
     trabs.map((t) => '<div class="gs-trab" style="--tc:' + esc(t.color) + '"><i class="punto"></i><b>' + esc(t.nombre) + '</b><small>' + t.comision + ' %</small></div>' +
@@ -307,7 +328,7 @@ function vistaAgenda() {
         '<button type="button" class="btn btn-p" data-acc="agendar">' + I.mas + 'Agendar</button>' +
       '</div>' +
     '</div>' +
-    filtroTrabajadoras() +
+    (esTrab() ? '' : filtroTrabajadoras()) +
     '<div class="ag-movil">' + agendaMovil(dias) + '</div>' +
     '<div class="ag-escritorio">' + (ui.modo === 'semana' ? agendaSemana(dias) : agendaDia(ui.fecha)) + '</div>';
 }
@@ -325,9 +346,10 @@ function hojaCita(id) {
   const c = S.citas.find((x) => x.id === id);
   if (!c) { cerrarHoja(); return; }
   const { m, t, s, w } = citaInfo(c);
-  const cobro = c.cobro
+  const trab = esTrab();
+  const cobro = trab ? '' : c.cobro
     ? '<div class="cobrado">' + I.check + '<span>Cobrado <b>' + C.pesos(c.cobro.monto) + '</b> en ' + esc(C.NOMBRE_METODO[c.cobro.metodo].toLowerCase()) + ' el ' + C.ddmm(c.cobro.fecha) + ' a las ' + c.cobro.hora + '.</span><button type="button" class="btn-link" data-acc="anularMov" data-id="' + c.cobro.movId + '">Anular cobro</button></div>'
-    : (c.estado !== 'cancelada' ? '<button type="button" class="btn btn-p btn-ancho btn-grande" data-acc="cobrar" data-id="' + c.id + '">' + I.caja + (c.estado === 'finalizada' ? 'Cobrar ' : 'Finalizar y cobrar ') + C.pesos(c.precio) + '</button>' : '');
+    : (!inactiva(c) ? '<button type="button" class="btn btn-p btn-ancho btn-grande" data-acc="cobrar" data-id="' + c.id + '">' + I.caja + (c.estado === 'finalizada' ? 'Cobrar ' : 'Finalizar y cobrar ') + C.pesos(c.precio) + '</button>' : '');
   abrirHoja(m.nombre + ' · ' + C.nombreDiaCorto(c.fecha) + ' ' + C.ddmm(c.fecha) + ' ' + c.hora,
     '<div class="det-masc">' +
       '<span class="det-icono">' + iconoEspecie(m) + '</span>' +
@@ -344,9 +366,9 @@ function hojaCita(id) {
       (c.notas ? '<div class="ancho"><dt>Notas</dt><dd>' + esc(c.notas) + '</dd></div>' : '') +
     '</dl>' +
     '<h3 class="h-sec">Estado</h3>' +
-    '<div class="seg seg-estado" role="group" aria-label="Estado de la cita">' + C.ESTADOS.map((e) => '<button type="button" class="se-' + e.id + '" data-acc="estado" data-id="' + c.id + '" data-estado="' + e.id + '" aria-pressed="' + (c.estado === e.id) + '">' + e.nombre + '</button>').join('') + '</div>' +
+    '<div class="seg seg-estado" role="group" aria-label="Estado de la cita">' + C.ESTADOS.filter((e) => !trab || e.id === 'atencion' || e.id === 'finalizada' || e.id === c.estado).map((e) => '<button type="button" class="se-' + e.id + '" data-acc="estado" data-id="' + c.id + '" data-estado="' + e.id + '" aria-pressed="' + (c.estado === e.id) + '">' + e.nombre + '</button>').join('') + '</div>' +
     cobro +
-    (!c.cobro ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="editarCita" data-id="' + c.id + '">Cambiar día, hora o servicio</button></div>' : '') +
+    (!c.cobro && !trab ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="editarCita" data-id="' + c.id + '">Cambiar día, hora o servicio</button></div>' : '') +
     '<h3 class="h-sec">Últimas atenciones de ' + esc(m.nombre) + '</h3>' + historialMini(m.id, 3, c.id),
     null, { tipo: 'cita', id });
 }
@@ -435,7 +457,7 @@ function hojaAgendar(pre = {}) {
         const out = $('[data-cruce]', p);
         if (!s || !tId) { out.textContent = ''; return []; }
         const nueva = { hora: form.hora.value, duracion: s.duracion };
-        const cruces = S.citas.filter((c) => c.fecha === form.fecha.value && c.trabajadorId === tId && c.estado !== 'cancelada' && (!edit || c.id !== edit.id) && C.seCruzan(c, nueva));
+        const cruces = S.citas.filter((c) => c.fecha === form.fecha.value && c.trabajadorId === tId && !inactiva(c) && (!edit || c.id !== edit.id) && C.seCruzan(c, nueva));
         out.innerHTML = cruces.length ? I.alerta + '<span>' + esc(M.trab.get(tId).nombre) + ' ya tiene ' + cruces.map((c) => esc(citaInfo(c).m.nombre) + ' de ' + c.hora + ' a ' + C.horaFin(c)).join(' y ') + '.</span>' : '';
         return cruces;
       };
@@ -608,9 +630,10 @@ function vistaMascota() {
   h.forEach((c) => { frec[c.servicioId] = (frec[c.servicioId] || 0) + 1; });
   const top = Object.entries(frec).sort((a, b) => b[1] - a[1])[0];
   const fila = (dt, dd, vacio) => '<div><dt>' + dt + '</dt><dd>' + (dd ? esc(dd) : '<span class="nada">' + vacio + '</span>') + '</dd></div>';
-  return '<a class="volver" href="#tutor/' + t.id + '">' + I.izq + esc(t.nombre || 'Tutor') + '</a>' +
+  const trab = esTrab();
+  return (trab ? '<a class="volver" href="#agenda">' + I.izq + 'Agenda</a>' : '<a class="volver" href="#tutor/' + t.id + '">' + I.izq + esc(t.nombre || 'Tutor') + '</a>') +
     '<div class="vista-cab"><div class="titulo-masc"><span class="det-icono grande">' + iconoEspecie(m) + '</span><div><h1>' + esc(m.nombre) + '</h1><p class="sub">' + esc([m.especie === 'gato' ? 'Gato' : 'Perro', m.raza, C.NOMBRE_TAMANO[m.tamano], m.peso ? String(m.peso).replace('.', ',') + ' kg' : ''].filter(Boolean).join(' · ')) + '</p></div></div>' +
-    '<div class="cab-acc"><button type="button" class="btn btn-p" data-acc="agendar" data-masc="' + m.id + '">' + I.mas + 'Agendar</button><button type="button" class="btn btn-o" data-acc="editarMascota" data-id="' + m.id + '">Editar ficha</button></div></div>' +
+    (trab ? '' : '<div class="cab-acc"><button type="button" class="btn btn-p" data-acc="agendar" data-masc="' + m.id + '">' + I.mas + 'Agendar</button><button type="button" class="btn btn-o" data-acc="editarMascota" data-id="' + m.id + '">Editar ficha</button></div>') + '</div>' +
     '<div class="masc-grid">' +
       '<section class="tarjeta">' +
         '<h2 class="h-tarjeta">Ficha técnica</h2>' +
@@ -623,15 +646,15 @@ function vistaMascota() {
         '</dl>' +
       '</section>' +
       '<div class="col-der">' +
-        '<section class="tarjeta">' +
+        (trab ? '' : '<section class="tarjeta">' +
           '<h2 class="h-tarjeta">Tutor</h2>' +
           '<p class="tutor-linea"><a href="#tutor/' + t.id + '"><b>' + esc(t.nombre) + '</b></a><span>' + esc(C.telefonoBonito(t.telefono)) + '</span>' + (t.otroContacto ? '<small>' + esc(t.otroContacto) + '</small>' : '') + '</p>' +
           '<div class="fila-botones">' + botonWa(t, 'Hola ' + primerNombre(t.nombre) + ', le escribimos de ' + S.config.nombre + ' por ' + m.nombre + '.') + botonTel(t) + '</div>' +
-        '</section>' +
+        '</section>') +
         '<section class="tarjeta resumen-masc">' +
           '<div><span>Atenciones</span><b>' + h.length + '</b></div>' +
           '<div><span>Última visita</span><b>' + (h[0] ? C.ddmm(h[0].fecha) : '—') + '</b></div>' +
-          '<div><span>Total pagado</span><b>' + C.pesos(total) + '</b></div>' +
+          (trab ? '' : '<div><span>Total pagado</span><b>' + C.pesos(total) + '</b></div>') +
           '<div><span>Servicio más pedido</span><b>' + (top ? esc(M.serv.get(top[0]) ? M.serv.get(top[0]).nombre : '—') : '—') + '</b></div>' +
         '</section>' +
       '</div>' +
@@ -811,6 +834,12 @@ function vistaComisiones() {
   const f = ui.fechaCom;
   const r = C.comisionesDia(S.movimientos, S.trabajadores, f);
   const T = r.totales;
+  const trab = esTrab();
+  if (trab) {
+    return '<div class="vista-cab"><div><h1>Mi pago del día</h1><p class="sub">' + esc(etiquetaDia(f)) + '</p></div><div class="cab-acc">' + navFecha('fechaCom') + '</div></div>' +
+      '<div class="grilla-trab">' + r.filas.map((x) => tarjetaPago(x, true)).join('') + '</div>' +
+      '<p class="nota">Aquí ve las atenciones que se cobraron a su nombre este día y lo que ya se le pagó. Si algo no cuadra, avise en el mesón.</p>';
+  }
   return '<div class="vista-cab"><div><h1>Pago a trabajadoras</h1><p class="sub">' + esc(etiquetaDia(f)) + '</p></div><div class="cab-acc">' + navFecha('fechaCom') + '</div></div>' +
     '<div class="kpis">' +
       '<div class="kpi"><span>Servicios cobrados</span><b>' + C.pesos(T.generado) + '</b><small>' + T.atenciones + (T.atenciones === 1 ? ' atención' : ' atenciones') + '</small></div>' +
@@ -818,9 +847,14 @@ function vistaComisiones() {
       '<div class="kpi kpi-neto"><span>Para la peluquería</span><b>' + C.pesos(T.local) + '</b><small>lo que queda</small></div>' +
     '</div>' +
     '<p class="cuadra">' + C.pesos(T.comision) + ' para las trabajadoras + ' + C.pesos(T.local) + ' para la peluquería = ' + C.pesos(T.generado) + ' cobrados en servicios</p>' +
-    '<div class="grilla-trab">' + r.filas.map((x) => {
-      const pct = x.porcentajes.length ? x.porcentajes.map((p) => p + ' %').join(' / ') : x.pctActual + ' %';
-      const estado = x.pendiente > 0
+    '<div class="grilla-trab">' + r.filas.map((x) => tarjetaPago(x, false)).join('') + '</div>' +
+    '<p class="nota">La comisión se calcula sobre lo cobrado en cada servicio, con el porcentaje que tenía la trabajadora al cobrarlo (se cambia en Ajustes). A quien se le paga un fijo por día se le propone ese monto si atendió ese día. Las ventas de artículos no dan comisión. Al registrar un pago, sale de la caja de hoy y el monto se puede cambiar.</p>';
+}
+function tarjetaPago(x, trab) {
+      const pct = x.fijo !== undefined ? 'fijo ' + C.pesos(x.fijo) : x.porcentajes.length ? x.porcentajes.map((p) => p + ' %').join(' / ') : x.pctActual + ' %';
+      const estado = trab
+        ? (x.pendiente > 0 ? '<p class="nota">Por pagar: <b>' + C.pesos(x.pendiente) + '</b>' + (x.pagado ? ' (ya se le pagó ' + C.pesos(x.pagado) + ')' : '') + '</p>' : x.pagado > 0 ? '<p class="pagado-ok">' + I.check + 'Pagado ' + C.pesos(x.pagado) + '</p>' : '<p class="nota">Sin atenciones cobradas este día.</p>')
+        : x.pendiente > 0
         ? '<button type="button" class="btn btn-p btn-ancho" data-acc="pagar" data-id="' + x.id + '" data-monto="' + x.pendiente + '">Registrar pago de ' + C.pesos(x.pendiente) + '</button>' + (x.pagado ? '<p class="nota">Ya se le pagó ' + C.pesos(x.pagado) + '.</p>' : '')
         : (x.comision > 0 ? '<p class="pagado-ok">' + I.check + 'Pagado ' + C.pesos(x.pagado) + '</p>' : '<p class="nota">Sin atenciones cobradas este día.</p>');
       return '<section class="tarjeta trab-card" style="--tc:' + esc(x.color) + '">' +
@@ -831,10 +865,8 @@ function vistaComisiones() {
           '<div><dt>Generó</dt><dd>' + C.pesos(x.generado) + '</dd></div>' +
           '<div><dt>Para la peluquería</dt><dd>' + C.pesos(x.local) + '</dd></div>' +
         '</dl>' + estado +
-        (x.detalle.length ? '<details class="det-com"><summary>Ver sus atenciones</summary><ul>' + x.detalle.map((d) => '<li><span>' + esc(d.hora) + ' · ' + esc(d.detalle) + '</span><span>' + C.pesos(d.monto) + ' → <b>' + C.pesos(d.comision) + '</b></span></li>').join('') + '</ul></details>' : '') +
+        (x.detalle.length ? '<details class="det-com"><summary>Ver sus atenciones</summary><ul>' + x.detalle.map((d) => '<li><span>' + esc(d.hora) + ' · ' + esc(d.detalle) + '</span><span>' + C.pesos(d.monto) + (x.fijo !== undefined ? '' : ' → <b>' + C.pesos(d.comision) + '</b>') + '</span></li>').join('') + '</ul></details>' : '') +
       '</section>';
-    }).join('') + '</div>' +
-    '<p class="nota">La comisión se calcula sobre lo cobrado en cada servicio, con el porcentaje que tenía la trabajadora al cobrarlo (se cambia en Ajustes). Las ventas de artículos no dan comisión. Al registrar un pago, sale de la caja de hoy.</p>';
 }
 function hojaPagar(trabajadorId, monto) {
   const t = M.trab.get(trabajadorId);
@@ -943,29 +975,41 @@ function vistaAjustes() {
       '<p class="nota">Horario de atención: lunes a sábado de ' + S.config.apertura + ' a ' + S.config.cierre + ', domingo hasta las ' + S.config.cierreDomingo + '.</p>' +
       '<p class="error" role="alert"></p><button class="btn btn-p" type="submit">Guardar</button></form></section>' +
     '<section class="tarjeta"><div class="seccion-cab"><h2 class="h-tarjeta">Trabajadoras y comisión</h2><button type="button" class="btn btn-o btn-chico" data-acc="editarTrab">' + I.mas + 'Agregar</button></div>' +
-      '<ul class="lista-ajustes">' + S.trabajadores.map((t) => '<li style="--tc:' + esc(t.color) + '"><i class="punto grande"></i><span class="la-nombre"><b>' + esc(t.nombre) + '</b>' + (t.activo === false ? '<small>No aparece en la agenda</small>' : '') + '</span><span class="la-pct">' + t.comision + ' %</span><button type="button" class="btn btn-o btn-chico" data-acc="editarTrab" data-id="' + t.id + '">Editar</button></li>').join('') + '</ul>' +
+      '<ul class="lista-ajustes">' + S.trabajadores.map((t) => '<li style="--tc:' + esc(t.color) + '"><i class="punto grande"></i><span class="la-nombre"><b>' + esc(t.nombre) + '</b>' + (t.activo === false ? '<small>No aparece en la agenda</small>' : '') + '</span><span class="la-pct">' + (t.pagoTipo === 'fijo' ? 'fijo ' + C.pesos(t.pagoFijoDia) : t.comision + ' %') + '</span><button type="button" class="btn btn-o btn-chico" data-acc="editarTrab" data-id="' + t.id + '">Editar</button></li>').join('') + '</ul>' +
       '<p class="nota">El porcentaje es lo que se lleva cada trabajadora de cada servicio que atiende y se cobra.</p></section>' +
     '<section class="tarjeta ancho"><div class="seccion-cab"><h2 class="h-tarjeta">Servicios y precios</h2><button type="button" class="btn btn-o btn-chico" data-acc="editarServ">' + I.mas + 'Agregar</button></div>' +
-      '<p class="aviso-ejemplo">Precios de ejemplo: cámbielos por los de Wawas pet.</p>' +
+      (D.modo === 'demo' ? '<p class="aviso-ejemplo">Precios de ejemplo: cámbielos por los de Wawas pet.</p>' : '<p class="nota">Precios «desde»: el valor final depende del tamaño, el pelaje y el comportamiento.</p>') +
       '<ul class="lista-serv">' + S.servicios.map((s) => '<li><span class="ls-nombre"><b>' + esc(s.nombre) + '</b><small>' + s.duracion + ' min' + (s.activo === false ? ' · oculto' : '') + '</small></span><span class="ls-precios">' + C.TAMANOS.map((t) => '<span><small>' + t.nombre + '</small>' + C.pesos(s.precios[t.id]) + '</span>').join('') + '</span><button type="button" class="btn btn-o btn-chico" data-acc="editarServ" data-id="' + s.id + '">Editar</button></li>').join('') + '</ul></section>' +
-    '<section class="tarjeta ancho zona-demo"><h2 class="h-tarjeta">Demo</h2><p>Esta demo guarda todo solo en este navegador. «Reiniciar demo» borra lo que haya anotado y vuelve a poner los datos de ejemplo de esta semana.</p><button type="button" class="btn btn-peligro" data-acc="reiniciar">Reiniciar demo</button></section>' +
+    (D.modo !== 'demo' ? '' : '<section class="tarjeta ancho zona-demo"><h2 class="h-tarjeta">Demo</h2><p>Esta demo guarda todo solo en este navegador. «Reiniciar demo» borra lo que haya anotado y vuelve a poner los datos de ejemplo de esta semana.</p><button type="button" class="btn btn-peligro" data-acc="reiniciar">Reiniciar demo</button></section>') +
     '</div>';
 }
 function hojaTrabajadora(t) {
   abrirHoja(t ? 'Editar a ' + t.nombre : 'Agregar trabajadora',
     '<form class="form" novalidate>' +
       '<label class="campo"><span>Nombre</span><input name="nombre" value="' + esc(t ? t.nombre : '') + '" autocomplete="off" autofocus></label>' +
-      '<label class="campo"><span>Comisión por servicio (%)</span><input name="comision" inputmode="decimal" value="' + (t ? t.comision : 40) + '" autocomplete="off"></label>' +
+      '<fieldset class="campo"><legend>Cómo se le paga</legend><div class="opciones">' +
+        '<label class="opcion"><input type="radio" name="pagoTipo" value="porcentaje"' + (!t || t.pagoTipo !== 'fijo' ? ' checked' : '') + '><span>Porcentaje de cada servicio</span></label>' +
+        '<label class="opcion"><input type="radio" name="pagoTipo" value="fijo"' + (t && t.pagoTipo === 'fijo' ? ' checked' : '') + '><span>Monto fijo por día</span></label>' +
+      '</div></fieldset>' +
+      '<label class="campo" data-si="porcentaje"><span>Comisión por servicio (%)</span><input name="comision" inputmode="decimal" value="' + (t ? t.comision : 40) + '" autocomplete="off"></label>' +
+      '<label class="campo" data-si="fijo"><span>Monto fijo por día trabajado</span><span class="con-peso"><input name="pagoFijoDia" inputmode="numeric" value="' + (t && t.pagoFijoDia ? miles(t.pagoFijoDia) : '') + '" autocomplete="off"></span></label>' +
+      '<p class="nota">Al cerrar el día se le propone este pago y se puede cambiar antes de registrarlo.</p>' +
       '<label class="check"><input type="checkbox" name="activo" value="si"' + (!t || t.activo !== false ? ' checked' : '') + '><span>Aparece en la agenda (desmarque si ya no trabaja aquí)</span></label>' +
       '<p class="error" role="alert"></p>' +
       '<button class="btn btn-p btn-ancho btn-grande" type="submit">Guardar</button>' +
     '</form>',
-    (p) => formulario($('form', p), async (f) => {
-      const x = await D.guardarTrabajador({ id: t ? t.id : undefined, nombre: f.nombre, comision: f.comision, activo: f.activo === 'si' });
-      cerrarHoja();
-      await refrescar();
-      aviso('Guardado: ' + x.nombre + ', ' + x.comision + ' %.');
-    }));
+    (p) => {
+      const form = $('form', p);
+      const mostrar = () => { const v = form.pagoTipo.value; $$('[data-si]', form).forEach((el) => { el.hidden = el.dataset.si !== v; }); };
+      form.addEventListener('change', mostrar);
+      mostrar();
+      formulario(form, async (f) => {
+        const x = await D.guardarTrabajador({ id: t ? t.id : undefined, nombre: f.nombre, comision: f.pagoTipo === 'fijo' ? (t ? t.comision : 0) : f.comision, pagoTipo: f.pagoTipo, pagoFijoDia: f.pagoFijoDia, activo: f.activo === 'si' });
+        cerrarHoja();
+        await refrescar();
+        aviso('Guardado: ' + x.nombre + (x.pagoTipo === 'fijo' ? ', fijo ' + C.pesos(x.pagoFijoDia) + ' por día.' : ', ' + x.comision + ' %.'));
+      });
+    });
 }
 function hojaServicio(s) {
   const duraciones = [30, 45, 60, 90, 120, 150, 180];
@@ -1012,8 +1056,9 @@ const ACC = {
   estado: async (b) => {
     const c = S.citas.find((x) => x.id === b.dataset.id);
     if (!c || c.estado === b.dataset.estado) return;
-    if (b.dataset.estado === 'finalizada' && !c.cobro) { hojaCobro(c.id); return; }
+    if (b.dataset.estado === 'finalizada' && !c.cobro && !esTrab()) { hojaCobro(c.id); return; }
     if (b.dataset.estado === 'cancelada' && !(await confirmar('¿Cancelar la cita de ' + citaInfo(c).m.nombre + ' a las ' + c.hora + '?', 'Sí, cancelar'))) return;
+    if (b.dataset.estado === 'no_vino' && !(await confirmar('¿Marcar que ' + citaInfo(c).m.nombre + ' no vino a su hora de las ' + c.hora + '? Queda anotado como falta en su ficha.', 'Sí, no vino'))) return;
     await D.cambiarEstado(c.id, b.dataset.estado);
     await refrescar();
     aviso(citaInfo(c).m.nombre + ': ' + C.NOMBRE_ESTADO[b.dataset.estado].toLowerCase() + '.');
@@ -1071,7 +1116,7 @@ const VISTAS = { agenda: vistaAgenda, fichas: vistaFichas, tutor: vistaTutor, ma
 const TITULOS = { agenda: 'Agenda', fichas: 'Fichas', tutor: 'Ficha del tutor', mascota: 'Ficha de la mascota', caja: 'Caja', comisiones: 'Pago a trabajadoras', inventario: 'Inventario', ajustes: 'Ajustes' };
 function leerRuta() {
   const [v, id] = (location.hash.slice(1) || 'agenda').split('/');
-  ui.vista = VISTAS[v] ? v : 'agenda';
+  ui.vista = VISTAS[v] && (!esTrab() || VISTAS_TRAB.has(v)) ? v : 'agenda';
   ui.id = id || null;
 }
 function pintarMarca() {
@@ -1083,9 +1128,21 @@ function pintarMarca() {
   if (sub) sub.textContent = S.config.subtitulo || '';
 }
 function render() {
-  const menu = { tutor: 'fichas', mascota: 'fichas' }[ui.vista] || ui.vista;
-  $$('.menu a').forEach((a) => { if (a.dataset.vista === menu) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  $('.fab').hidden = ui.vista !== 'agenda';
+  const trab = esTrab();
+  document.body.dataset.modo = D.modo;
+  document.body.dataset.rol = trab ? 'trabajador' : 'admin';
+  const menu = { tutor: 'fichas', mascota: trab ? 'agenda' : 'fichas' }[ui.vista] || ui.vista;
+  $$('.menu a').forEach((a) => {
+    a.hidden = trab && !VISTAS_TRAB.has(a.dataset.vista);
+    if (a.dataset.vista === menu) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const pago = $('.menu a[data-vista="comisiones"] span');
+  if (pago) pago.textContent = trab ? 'Mi pago' : 'Pagos';
+  $$('[data-ajustes]').forEach((a) => { a.hidden = trab; });
+  $$('[data-salir]').forEach((x) => { x.hidden = D.modo !== 'real'; });
+  const quien = $('[data-quien]');
+  if (quien) quien.textContent = D.perfil ? D.perfil.nombre : '';
+  $('.fab').hidden = ui.vista !== 'agenda' || trab;
   document.body.dataset.vista = ui.vista;
   document.title = TITULOS[ui.vista] + ' · ' + S.config.nombre;
   pintarMarca();
@@ -1104,6 +1161,7 @@ document.addEventListener('click', async (ev) => {
   if (!b || b.disabled) return;
   const fn = ACC[b.dataset.acc];
   if (!fn) return;
+  if (esTrab() && SOLO_ADMIN.has(b.dataset.acc)) return;
   try { await fn(b, ev); } catch (e) { console.warn(e); aviso(e.message || 'No se pudo hacer.', 'error'); }
 });
 document.addEventListener('input', (ev) => {
@@ -1120,21 +1178,70 @@ $('#hoja').addEventListener('click', (ev) => {
 });
 $('#hoja').addEventListener('close', () => { hojaActual = null; $('#hoja-cont').innerHTML = ''; });
 window.addEventListener('hashchange', () => {
+  if (!S) return;
   leerRuta();
   render();
   window.scrollTo(0, 0);
   $('#principal').focus({ preventScroll: true });
 });
 
+/* ---------- Entrar y salir (modo real) ---------- */
+function mostrarLogin(si) {
+  $('[data-login]').hidden = !si;
+  $('.app').hidden = si;
+  if (si) window.setTimeout(() => { const c = $('#login-correo'); if (c) c.focus(); }, 0);
+}
+$('[data-login]').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.currentTarget, err = $('[data-login-error]'), btn = $('[type="submit"]', f);
+  err.textContent = '';
+  btn.disabled = true;
+  try {
+    await D.entrar(f.correo.value, f.clave.value);
+    f.clave.value = '';
+    mostrarLogin(false);
+    await arrancar();
+  } catch (e) {
+    err.textContent = e.message || 'No se pudo entrar.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+document.addEventListener('click', async (ev) => {
+  if (!ev.target.closest('[data-salir]')) return;
+  if (!(await confirmar('¿Cerrar la sesión en este aparato?', 'Sí, salir'))) return;
+  await D.salir();
+  S = null;
+  location.hash = '#agenda';
+  $('#principal').innerHTML = '';
+  mostrarLogin(true);
+});
+
+/* Con varias personas usando el sistema a la vez, se vuelve a leer al volver a la pestaña y cada minuto
+   (solo si no hay una hoja abierta, para no interrumpir lo que se está anotando). */
+async function refrescarSiSePuede() {
+  if (!S || document.hidden || $('#hoja').open || $('#confirmar').open) return;
+  try { await refrescar(); } catch (e) { console.warn(e); }
+}
+document.addEventListener('visibilitychange', refrescarSiSePuede);
+
 /* ---------- Partida ---------- */
+async function arrancar() {
+  leerRuta();
+  S = await D.cargar();
+  indexar();
+  if (window.matchMedia('(max-width: 899px)').matches) ui.modo = 'dia';
+  render();
+}
 (async function iniciar() {
   try {
     D = await crearDatos();
-    leerRuta();
-    S = await D.cargar();
-    indexar();
-    if (window.matchMedia('(max-width: 899px)').matches) ui.modo = 'dia';
-    render();
+    if (D.modo === 'real') {
+      window.setInterval(refrescarSiSePuede, 60000);
+      const sesion = await D.sesion().catch((e) => { $('[data-login-error]').textContent = e.message || ''; return null; });
+      if (!sesion) { mostrarLogin(true); return; }
+    }
+    await arrancar();
   } catch (e) {
     console.error(e);
     $('#principal').innerHTML = '<p class="vacio">No se pudo abrir el sistema: ' + esc(e.message) + '</p>';
