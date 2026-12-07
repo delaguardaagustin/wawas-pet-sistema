@@ -264,7 +264,7 @@ function agendaSemana(dias) {
       const n = citasDelDia(d).filter((c) => !inactiva(c)).length;
       return '<button type="button" class="gs-dia' + (d === hoy ? ' es-hoy' : '') + '" data-acc="agVerDia" data-fecha="' + d + '" title="Ver el día por horas"><b>' + C.nombreDiaCorto(d) + ' ' + C.ddmm(d) + '</b><small>' + n + (n === 1 ? ' cita' : ' citas') + '</small></button>';
     }).join('') +
-    trabs.map((t) => '<div class="gs-trab" style="--tc:' + esc(t.color) + '"><i class="punto"></i><b>' + esc(t.nombre) + '</b><small>' + t.comision + ' %</small></div>' +
+    trabs.map((t) => '<div class="gs-trab" style="--tc:' + esc(t.color) + '"><i class="punto"></i><b>' + esc(t.nombre) + '</b><small>' + (t.pagoTipo === 'fijo' ? 'fijo ' + C.pesos(t.pagoFijoDia) : t.comision + ' %') + '</small></div>' +
       dias.map((d) => {
         const lista = citasDelDia(d, t.id);
         return '<div class="gs-celda' + (d === hoy ? ' es-hoy' : '') + '" data-acc="agendarEn" data-fecha="' + d + '" data-trab="' + t.id + '">' +
@@ -395,10 +395,11 @@ function hojaCobro(id) {
       const form = $('form', p);
       const reparto = () => {
         const n = C.leerMonto(form.monto.value);
-        const com = Number.isFinite(n) ? C.comision(n, w.comision) : 0;
-        $('[data-reparto]', p).innerHTML = Number.isFinite(n) && n > 0
-          ? 'Para ' + esc(w.nombre) + ' (' + w.comision + ' %): <b>' + C.pesos(com) + '</b> · Para la peluquería: <b>' + C.pesos(n - com) + '</b>'
-          : '';
+        const fijo = w.pagoTipo === 'fijo';
+        const com = Number.isFinite(n) && !fijo ? C.comision(n, w.comision) : 0;
+        $('[data-reparto]', p).innerHTML = !(Number.isFinite(n) && n > 0) ? ''
+          : fijo ? esc(w.nombre) + ' tiene pago fijo por día (' + C.pesos(w.pagoFijoDia) + '): se le paga al cerrar el día, en Pagos.'
+          : 'Para ' + esc(w.nombre) + ' (' + w.comision + ' %): <b>' + C.pesos(com) + '</b> · Para la peluquería: <b>' + C.pesos(n - com) + '</b>';
       };
       form.monto.addEventListener('input', reparto);
       reparto();

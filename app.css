@@ -554,7 +554,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--ac-txt);outline:2px s
   .lat-sesion [data-quien]{color:var(--banda-t);font-weight:700;overflow-wrap:anywhere}
   .lat-sesion .btn-link{justify-self:start;color:var(--banda-suave)}
 }
-body[data-modo="real"] .aviso-demo,body[data-modo="real"] .lat-pie{display:none!important}
+body:not([data-modo="demo"]) .aviso-demo,body:not([data-modo="demo"]) .lat-pie{display:none!important}
 body[data-rol="trabajador"] [data-acc="agendar"],body[data-rol="trabajador"] [data-acc="agendarEn"],body[data-rol="trabajador"] [data-acc="nuevaMascota"]{display:none!important}
 
 /* «No vino»: igual que cancelada, en rojo suave */
