@@ -103,6 +103,12 @@ export function precioServicio(servicio, tamano) {
 /* Comisión de un servicio cobrado. Se redondea al peso y el resto queda para el local,
    así la suma de las dos partes siempre es igual a lo cobrado. */
 export function comision(monto, pct) { return Math.round((Number(monto) || 0) * (Number(pct) || 0) / 100); }
+/* IVA que va incluido en un monto con boleta (precio final). Con 19 %: monto × 19 / 119.
+   Es un cálculo interno para la dueña; el sistema no informa nada al SII. */
+export function ivaIncluido(monto, pct = 19) {
+  const p = Number(pct); const q = Number.isFinite(p) && p >= 0 ? p : 19;
+  return Math.round((Number(monto) || 0) * q / (100 + q));
+}
 
 /* ---------- Teléfonos de Chile ---------- */
 /* Deja 9 dígitos que empiezan con 9 (celular). Acepta +56 9 1234 5678, 912345678, 56912345678. */

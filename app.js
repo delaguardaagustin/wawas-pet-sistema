@@ -724,6 +724,16 @@ function navFecha(clave) {
     (f !== C.hoy() ? '<button type="button" class="btn btn-o btn-chico" data-acc="fechaHoy" data-clave="' + clave + '">Hoy</button>' : '') +
   '</div>';
 }
+const ivaPct = () => { const n = Number(S.config.ivaPct); return Number.isFinite(n) && n >= 0 ? n : 19; };
+function tarjetaIva(b) {
+  const conBoleta = b.servicios + b.ventas;
+  const iva = C.ivaIncluido(conBoleta, ivaPct());
+  return '<section class="tarjeta"><h2 class="h-tarjeta">IVA del día</h2><dl class="lineas">' +
+    '<div><dt>Servicios y ventas cobrados</dt><dd>' + C.pesos(conBoleta) + '</dd></div>' +
+    '<div><dt>IVA incluido (' + ivaPct() + ' %)</dt><dd class="neg">' + C.pesos(iva) + '</dd></div>' +
+    '<div class="total"><dt>Sin IVA</dt><dd>' + C.pesos(conBoleta - iva) + '</dd></div>' +
+    '</dl><p class="nota">Cálculo interno: el IVA que va dentro de lo cobrado en servicios y artículos (precio con IVA incluido). El sistema no envía nada al SII.</p></section>';
+}
 const NOMBRE_ORIGEN = { servicio: 'Servicio', venta: 'Venta', otro: 'Otro ingreso', gasto: 'Gasto', comision: 'Pago a trabajadora' };
 function vistaCaja() {
   const f = ui.fechaCaja;
@@ -760,6 +770,7 @@ function vistaCaja() {
         '<div class="total"><dt>Saldo neto</dt><dd>' + C.pesos(b.neto) + '</dd></div>' +
       '</dl><a class="enl" href="#comisiones" data-acc="verComisiones" data-fecha="' + f + '">Ver cuánto pagarle a cada una ' + I.der + '</a></section>' +
     '</div>' +
+    tarjetaIva(b) +
     '<section class="tarjeta"><h2 class="h-tarjeta">Movimientos del día</h2>' +
       (b.movimientos.length ? '<ul class="movs">' + [...b.movimientos].reverse().map((mv) => '<li class="mov mov-' + mv.tipo + '">' +
         '<span class="mov-hora">' + esc(mv.hora) + '</span>' +
@@ -847,9 +858,10 @@ function vistaComisiones() {
     '<div class="kpis">' +
       '<div class="kpi"><span>Servicios cobrados</span><b>' + C.pesos(T.generado) + '</b><small>' + T.atenciones + (T.atenciones === 1 ? ' atención' : ' atenciones') + '</small></div>' +
       '<div class="kpi kpi-trab"><span>Para las trabajadoras</span><b>' + C.pesos(T.comision) + '</b><small>' + (T.pendiente ? 'falta pagar ' + C.pesos(T.pendiente) : (T.comision ? 'todo pagado' : 'sin comisiones')) + '</small></div>' +
-      '<div class="kpi kpi-neto"><span>Para la peluquería</span><b>' + C.pesos(T.local) + '</b><small>lo que queda</small></div>' +
+      '<div class="kpi kpi-neto"><span>Para la peluquería</span><b>' + C.pesos(T.local) + '</b><small>' + (T.generado ? 'sin el IVA: ' + C.pesos(T.local - C.ivaIncluido(T.generado, ivaPct())) : 'lo que queda') + '</small></div>' +
     '</div>' +
     '<p class="cuadra">' + C.pesos(T.comision) + ' para las trabajadoras ' + (T.local < 0 ? '− ' + C.pesos(-T.local) + ' que pone la peluquería' : '+ ' + C.pesos(T.local) + ' para la peluquería') + ' = ' + C.pesos(T.generado) + ' cobrados en servicios</p>' +
+    (T.generado ? '<p class="cuadra">De lo que queda para la peluquería se descuenta el IVA de los servicios (' + ivaPct() + ' % incluido en ' + C.pesos(T.generado) + ' = ' + C.pesos(C.ivaIncluido(T.generado, ivaPct())) + '): quedan <b>' + C.pesos(T.local - C.ivaIncluido(T.generado, ivaPct())) + '</b>.</p>' : '') +
     '<div class="grilla-trab">' + r.filas.map((x) => tarjetaPago(x, false)).join('') + '</div>' +
     '<p class="nota">La comisión se calcula sobre lo cobrado en cada servicio, con el porcentaje que tenía la trabajadora al cobrarlo (se cambia en Ajustes). A quien se le paga un fijo por día se le propone ese monto si atendió ese día; si vino pero no tuvo citas a su nombre (por ejemplo, si solo bañó), use «Trabajó este día». Las ventas de artículos no dan comisión. Al registrar un pago, sale de la caja de hoy y el monto se puede cambiar.</p>';
 }
