@@ -318,6 +318,13 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
       if (!d) throw fallo('Escriba en qué se gastó.', 'detalle');
       return aMovimiento(await guardarFila('movimientos', null, { tipo: 'egreso', origen: 'gasto', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d }));
     },
+    // Otro ingreso que no da comisión (por ejemplo, el retiro a domicilio que se cobra aparte).
+    async registrarIngreso({ monto, metodo, detalle }) {
+      soloAdmin();
+      const d = texto(detalle);
+      if (!d) throw fallo('Escriba de qué es el ingreso.', 'detalle');
+      return aMovimiento(await guardarFila('movimientos', null, { tipo: 'ingreso', origen: 'otro', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d }));
+    },
     async pagarTrabajadora({ trabajadorId, dia, monto, metodo }) {
       soloAdmin();
       const t = await una('trabajadores', trabajadorId, 'La trabajadora');

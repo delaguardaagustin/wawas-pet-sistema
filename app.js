@@ -385,6 +385,7 @@ function hojaCobro(id) {
     '<form class="form" novalidate>' +
       '<p class="resumen-cobro"><b>' + esc(s.nombre) + '</b> para ' + esc(m.nombre) + ' · atendió <span class="trab-pt" style="--tc:' + esc(w.color) + '"><i class="punto"></i>' + esc(w.nombre) + '</span></p>' +
       '<label class="campo"><span>Monto cobrado</span><span class="con-peso"><input name="monto" inputmode="numeric" autocomplete="off" value="' + miles(c.precio) + '" required></span></label>' +
+      '<label class="campo"><span>Retiro a domicilio <small>(aparte, si hubo)</small></span><span class="con-peso"><input name="retiro" inputmode="numeric" autocomplete="off" placeholder="0"></span></label>' +
       '<fieldset class="campo"><legend>Método de pago</legend>' + opcionesMetodo() + '</fieldset>' +
       '<p class="reparto" data-reparto></p>' +
       '<p class="error" role="alert"></p>' +
@@ -404,10 +405,20 @@ function hojaCobro(id) {
       form.monto.addEventListener('input', reparto);
       reparto();
       formulario(form, async (f) => {
+        // El retiro a domicilio se anota como otro ingreso: no da comisión.
+        const ret = String(f.retiro || '').trim() ? C.leerMonto(f.retiro) : 0;
+        if (!(Number.isFinite(ret) && ret >= 0)) { const e = new Error('Escriba el monto del retiro o déjelo vacío.'); e.campo = 'retiro'; throw e; }
         const r = await D.cobrarCita(c.id, { monto: f.monto, metodo: f.metodo });
+        let ext = '';
+        if (ret > 0) {
+          try {
+            await D.registrarIngreso({ monto: ret, metodo: f.metodo, detalle: 'Retiro a domicilio · ' + m.nombre });
+            ext = ' Retiro a domicilio: ' + C.pesos(ret) + ' aparte.';
+          } catch (e) { ext = ' OJO: el retiro no se pudo anotar (' + (e.message || 'error') + '). Anótelo de nuevo.'; }
+        }
         cerrarHoja();
         await refrescar();
-        aviso('Cobrado ' + C.pesos(r.movimiento.monto) + ' en ' + C.NOMBRE_METODO[r.movimiento.metodo].toLowerCase() + '. Ya está en la caja de hoy.');
+        aviso('Cobrado ' + C.pesos(r.movimiento.monto) + ' en ' + C.NOMBRE_METODO[r.movimiento.metodo].toLowerCase() + '. Ya está en la caja de hoy.' + ext);
       });
     });
 }

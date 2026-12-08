@@ -411,6 +411,15 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
         return mv;
       });
     },
+    async registrarIngreso({ monto, metodo, detalle }) {
+      return cambio(() => {
+        const d = texto(detalle);
+        if (!d) throw fallo('Escriba de qué es el ingreso.', 'detalle');
+        const mv = { id: uid('v'), fecha: hoyF(), hora: horaF(), tipo: 'ingreso', origen: 'otro', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d };
+        e.movimientos.push(mv);
+        return mv;
+      });
+    },
     async pagarTrabajadora({ trabajadorId, dia, monto, metodo }) {
       return cambio(() => {
         const t = busca('trabajadores', trabajadorId, 'La trabajadora');
