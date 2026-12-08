@@ -876,6 +876,9 @@ function tarjetaPago(x, trab) {
         : esFijo && x.atenciones === 0 && x.pagado === 0
         ? '<button type="button" class="btn btn-o btn-ancho" data-acc="pagar" data-id="' + x.id + '" data-monto="' + (Number(tt.pagoFijoDia) || 0) + '">Trabajó este día: pagar ' + C.pesos(tt.pagoFijoDia) + '</button><p class="nota">No tiene citas a su nombre este día. Si vino a trabajar (por ejemplo, a bañar), registre su pago.</p>'
         : (x.comision > 0 || x.pagado > 0 ? '<p class="pagado-ok">' + I.check + 'Pagado ' + C.pesos(x.pagado) + '</p>' : '<p class="nota">Sin atenciones cobradas este día.</p>');
+      // Fijo por día que a veces se paga con porcentaje (Javiera: $40.000 el día o el 40 %): se ofrece también el monto con su %.
+      const pctAlt = esFijo && !trab && Number(tt.comision) > 0 && x.generado > 0 ? C.comision(x.generado, Number(tt.comision)) : 0;
+      const alt = pctAlt ? '<button type="button" class="btn btn-o btn-ancho" data-acc="pagar" data-id="' + x.id + '" data-monto="' + Math.max(0, pctAlt - x.pagado) + '">Pagar con el ' + Number(tt.comision) + ' %: ' + C.pesos(pctAlt) + '</button>' : '';
       return '<section class="tarjeta trab-card" style="--tc:' + esc(x.color) + '">' +
         '<div class="trab-cab"><i class="punto grande"></i><h2>' + esc(x.nombre) + '</h2><span class="pct">' + esc(pct) + '</span></div>' +
         '<div class="a-pagar"><span>A pagarle</span><b>' + C.pesos(x.comision) + '</b></div>' +
@@ -883,7 +886,7 @@ function tarjetaPago(x, trab) {
           '<div><dt>Atenciones</dt><dd>' + x.atenciones + '</dd></div>' +
           '<div><dt>Generó</dt><dd>' + C.pesos(x.generado) + '</dd></div>' +
           '<div><dt>Para la peluquería</dt><dd>' + C.pesos(x.local) + '</dd></div>' +
-        '</dl>' + estado +
+        '</dl>' + estado + (x.pendiente > 0 || (x.pagado === 0 && x.atenciones > 0) ? alt : '') +
         (x.detalle.length ? '<details class="det-com"><summary>Ver sus atenciones</summary><ul>' + x.detalle.map((d) => '<li><span>' + esc(d.hora) + ' · ' + esc(d.detalle) + '</span><span>' + C.pesos(d.monto) + (x.fijo !== undefined ? '' : ' → <b>' + C.pesos(d.comision) + '</b>') + '</span></li>').join('') + '</ul></details>' : '') +
       '</section>';
 }
