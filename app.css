@@ -572,3 +572,4 @@ body[data-rol="trabajador"] [data-acc="agendar"],body[data-rol="trabajador"] [da
 
 /* Mientras se lee la cuenta, el menú no muestra secciones que después se ocultan. */
 body:not([data-rol]) .menu{visibility:hidden}
+.mas-fichas{display:grid;justify-items:center;gap:8px;padding:12px 0 4px;grid-column:1/-1;text-align:center}

@@ -114,6 +114,12 @@ function formulario(form, enviar) {
 function indexar() {
   const mapa = (l) => new Map(l.map((x) => [x.id, x]));
   M = { masc: mapa(S.mascotas), tutor: mapa(S.tutores), serv: mapa(S.servicios), trab: mapa(S.trabajadores), art: mapa(S.articulos) };
+  // Mascotas agrupadas por tutor y texto de búsqueda de cada tutor: con ~1.800 fichas, buscarlas una por una era lento.
+  M.mascPorTutor = new Map();
+  for (const m of S.mascotas) { const l = M.mascPorTutor.get(m.tutorId); if (l) l.push(m); else M.mascPorTutor.set(m.tutorId, [m]); }
+  for (const l of M.mascPorTutor.values()) l.sort((a, b) => a.nombre.localeCompare(b.nombre));
+  M.textoTutor = new Map(S.tutores.map((t) => [t.id, C.sinTildes(t.nombre + ' ' + (M.mascPorTutor.get(t.id) || []).map((m) => m.nombre + ' ' + m.raza).join(' '))]));
+  S.tutores.sort((a, b) => a.nombre.localeCompare(b.nombre));
 }
 async function refrescar() {
   S = await D.cargar();
@@ -123,7 +129,7 @@ async function refrescar() {
 }
 const trabajadorasActivas = () => S.trabajadores.filter((t) => t.activo !== false);
 const serviciosActivos = () => S.servicios.filter((s) => s.activo !== false);
-const mascotasDe = (tutorId) => S.mascotas.filter((m) => m.tutorId === tutorId).sort((a, b) => a.nombre.localeCompare(b.nombre));
+const mascotasDe = (tutorId) => (M.mascPorTutor && M.mascPorTutor.get(tutorId)) || [];
 function citaInfo(c) {
   const m = M.masc.get(c.mascotaId) || { nombre: '(mascota borrada)', especie: 'perro', raza: '', tamano: 'mediano' };
   const t = M.tutor.get(m.tutorId) || { nombre: '', telefono: '' };
@@ -580,18 +586,23 @@ function hojaAgendar(pre = {}) {
 function coincideTutor(t, q) {
   if (!q) return true;
   const qs = C.sinTildes(q), qd = q.replace(/\D+/g, '');
-  if (C.sinTildes(t.nombre).includes(qs)) return true;
   if (qd.length >= 4 && String(t.telefono || '').includes(qd)) return true;
-  return mascotasDe(t.id).some((m) => C.sinTildes(m.nombre + ' ' + m.raza).includes(qs));
+  const txt = M.textoTutor && M.textoTutor.get(t.id);
+  return txt !== undefined ? txt.includes(qs) : C.sinTildes(t.nombre).includes(qs);
 }
+const FICHAS_POR_VEZ = 60;   // se dibujan de a 60 tarjetas: con todas juntas (1.800) la pantalla tardaba segundos en un teléfono
 function listaFichas() {
-  const lista = S.tutores.filter((t) => coincideTutor(t, ui.buscar.trim())).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const q = ui.buscar.trim();
+  const lista = q ? S.tutores.filter((t) => coincideTutor(t, q)) : S.tutores;
   if (!lista.length) return sinDatos('No hay fichas que coincidan con «' + ui.buscar + '».');
-  return lista.map((t) => '<article class="tarjeta tutor-card">' +
+  const lim = ui.limFichas || FICHAS_POR_VEZ;
+  const resto = lista.length - lim;
+  return lista.slice(0, lim).map((t) => '<article class="tarjeta tutor-card">' +
     '<a class="tutor-nombre" href="#tutor/' + t.id + '"><b>' + esc(t.nombre) + '</b><small>' + esc(C.telefonoBonito(t.telefono) || 'Sin teléfono') + '</small></a>' +
     '<div class="masc-chips">' + mascotasDe(t.id).map((m) => '<a class="masc-chip" href="#mascota/' + m.id + '">' + iconoEspecie(m) + '<span><b>' + esc(m.nombre) + '</b><small>' + esc(m.raza || C.NOMBRE_TAMANO[m.tamano]) + '</small></span>' + chipsAlerta(m) + '</a>').join('') + '</div>' +
     '<div class="tutor-acc">' + botonWa(t, '', 'WhatsApp', 'btn btn-wa btn-chico') + '<a class="btn btn-o btn-chico" href="#tutor/' + t.id + '">Ver ficha</a></div>' +
-  '</article>').join('');
+  '</article>').join('') +
+  (resto > 0 ? '<div class="mas-fichas"><p class="nota">Mostrando ' + lim + ' de ' + lista.length.toLocaleString('es-CL') + '. Escriba en el buscador para encontrar una ficha más rápido.</p><button type="button" class="btn btn-o" data-acc="masFichas">Ver ' + Math.min(resto, 100) + ' más</button></div>' : '');
 }
 function vistaFichas() {
   return '<div class="vista-cab"><div><h1>Fichas</h1><p class="sub">' + S.tutores.length + ' tutores · ' + S.mascotas.length + ' mascotas</p></div>' +
@@ -1131,6 +1142,7 @@ const ACC = {
     aviso('Movimiento anulado.');
   },
   nuevoTutor: () => hojaTutor(null),
+  masFichas: () => { ui.limFichas = (ui.limFichas || FICHAS_POR_VEZ) + 100; $('#lista-fichas').innerHTML = listaFichas(); },
   editarTutor: (b) => hojaTutor(M.tutor.get(b.dataset.id)),
   nuevaMascota: (b) => hojaMascota(null, b.dataset.tutor),
   editarMascota: (b) => hojaMascota(M.masc.get(b.dataset.id)),
@@ -1217,7 +1229,7 @@ document.addEventListener('click', async (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const t = ev.target;
-  if (t.dataset.buscar === 'fichas') { ui.buscar = t.value; $('#lista-fichas').innerHTML = listaFichas(); }
+  if (t.dataset.buscar === 'fichas') { ui.buscar = t.value; ui.limFichas = 0; $('#lista-fichas').innerHTML = listaFichas(); }
   if (t.dataset.buscar === 'inv') { ui.buscarInv = t.value; $('#lista-inv').innerHTML = listaInventario(); }
 });
 document.addEventListener('change', (ev) => {
