@@ -22,6 +22,7 @@ function traducir(error) {
   if (/Failed to fetch|NetworkError|network|fetch failed/i.test(t)) return fallo('Sin conexión. Revise el internet e inténtelo de nuevo.');
   if (/JWT expired|invalid JWT|not authenticated/i.test(t)) return fallo('La sesión se cerró. Vuelva a entrar.');
   if (/23503|foreign key/i.test(t)) return fallo('No se puede: hay otros datos que dependen de este.');
+  if (/23505|articulos_codigo/i.test(t)) return fallo('Ese código ya está en otro artículo.', 'codigo');
   if (error.code === 'P0001' && error.message) return fallo(error.message);   // mensajes de las funciones de la base, ya en español
   return fallo(error.message || 'No se pudo guardar. Inténtelo de nuevo.');
 }
@@ -60,7 +61,7 @@ const aCita = (f, cobros) => {
     cobro: mv ? { movId: mv.id, monto: mv.monto, metodo: mv.metodo, fecha: mv.fecha, hora: mv.hora } : null
   };
 };
-const aArticulo = (f) => ({ id: f.id, nombre: f.nombre, categoria: f.categoria, precio: f.precio, minimo: f.minimo, stock: f.stock, activo: f.activo });
+const aArticulo = (f) => ({ id: f.id, nombre: f.nombre, codigo: f.codigo || '', categoria: f.categoria, precio: f.precio, minimo: f.minimo, stock: f.stock, activo: f.activo });
 const aEntrada = (f) => ({ id: f.id, articuloId: f.articulo_id, cantidad: f.cantidad, costo: f.costo, fecha: f.fecha, nota: f.nota });
 
 export function crearDatosSupabase(CONFIG, opciones = {}) {
@@ -343,7 +344,9 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
       soloAdmin();
       const nombre = texto(a.nombre);
       if (!nombre) throw fallo('Escriba el nombre del artículo.', 'nombre');
-      const fila = { nombre, categoria: texto(a.categoria) || 'Otros', precio: montoValido(a.precio, 'precio', true), minimo: entero(a.minimo, 'minimo'), stock: entero(a.stock, 'stock') };
+      const codigo = texto(a.codigo).replace(/\s+/g, '');
+      if (codigo.length > 40) throw fallo('El código es muy largo.', 'codigo');
+      const fila = { nombre, codigo: codigo || null, categoria: texto(a.categoria) || 'Otros', precio: montoValido(a.precio, 'precio', true), minimo: entero(a.minimo, 'minimo'), stock: entero(a.stock, 'stock') };
       return aArticulo(await guardarFila('articulos', a.id, fila));
     },
     async venderArticulo({ articuloId, cantidad, metodo }) {

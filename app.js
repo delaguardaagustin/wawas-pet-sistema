@@ -819,6 +819,7 @@ function hojaVender(articuloId) {
   const a0 = articuloId || (arts.find((a) => a.stock > 0) || {}).id;
   abrirHoja('Vender artículo',
     '<form class="form" novalidate>' +
+      (arts.some((a) => a.codigo) ? '<label class="campo"><span>Código <small>(escriba o escanee)</small></span><input name="buscarCodigo" autocomplete="off" enterkeyhint="next"><small class="nota" data-cod></small></label>' : '') +
       '<label class="campo"><span>Artículo</span><select name="articuloId">' + arts.map((a) => '<option value="' + a.id + '"' + (a.id === a0 ? ' selected' : '') + (a.stock <= 0 ? ' disabled' : '') + '>' + esc(a.nombre) + ' · ' + C.pesos(a.precio) + ' · quedan ' + a.stock + '</option>').join('') + '</select></label>' +
       '<div class="campo"><span id="lbl-cant">Cantidad</span><div class="contador" role="group" aria-labelledby="lbl-cant"><button type="button" class="boton-icono" data-paso="-1" aria-label="Menos">−</button><input name="cantidad" inputmode="numeric" value="1" aria-labelledby="lbl-cant"><button type="button" class="boton-icono" data-paso="1" aria-label="Más">+</button></div></div>' +
       '<fieldset class="campo"><legend>Método de pago</legend>' + opcionesMetodo() + '</fieldset>' +
@@ -841,6 +842,17 @@ function hojaVender(articuloId) {
       });
       form.addEventListener('input', total);
       form.addEventListener('change', total);
+      if (form.buscarCodigo) {
+        const elegir = () => {
+          const cod = form.buscarCodigo.value.replace(/\s+/g, '');
+          const a = cod && arts.find((x) => x.codigo === cod);
+          $('[data-cod]', p).textContent = !cod ? '' : a ? (a.stock > 0 ? 'Encontrado: ' + a.nombre : a.nombre + ' no tiene stock.') : 'Ningún artículo tiene ese código.';
+          if (a && a.stock > 0) { form.articuloId.value = a.id; total(); }
+        };
+        form.buscarCodigo.addEventListener('input', elegir);
+        // El lector de códigos termina con Enter: aquí no debe vender, solo elegir el artículo.
+        form.buscarCodigo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); elegir(); form.cantidad.focus(); } });
+      }
       total();
       formulario(form, async (f) => {
         const r = await D.venderArticulo(f);
@@ -925,13 +937,13 @@ function hojaPagar(trabajadorId, monto) {
    ============================================================ */
 function listaInventario() {
   const q = C.sinTildes(ui.buscarInv.trim());
-  const arts = S.articulos.filter((a) => !q || C.sinTildes(a.nombre + ' ' + a.categoria).includes(q))
+  const arts = S.articulos.filter((a) => !q || C.sinTildes(a.nombre + ' ' + a.categoria + ' ' + (a.codigo || '')).includes(q))
     .sort((a, b) => (C.stockBajo(b) - C.stockBajo(a)) || a.nombre.localeCompare(b.nombre));
   if (!arts.length) return sinDatos('No hay artículos que coincidan.');
   return arts.map((a) => {
     const bajo = C.stockBajo(a);
     return '<article class="tarjeta art' + (bajo ? ' art-bajo' : '') + '">' +
-      '<div class="art-cab"><b>' + esc(a.nombre) + '</b><small>' + esc(a.categoria) + '</small></div>' +
+      '<div class="art-cab"><b>' + esc(a.nombre) + '</b><small>' + esc(a.categoria) + (a.codigo ? ' · Cód. ' + esc(a.codigo) : '') + '</small></div>' +
       '<div class="art-datos"><span class="art-stock"><b>' + a.stock + '</b> en stock</span><span>mínimo ' + a.minimo + '</span><span class="art-precio">' + C.pesos(a.precio) + '</span></div>' +
       (bajo ? '<p class="art-alerta">' + I.alerta + (a.stock <= 0 ? 'Sin stock' : 'Stock bajo') + ': conviene reponer</p>' : '') +
       '<div class="art-acc"><button type="button" class="btn btn-p btn-chico" data-acc="vender" data-id="' + a.id + '"' + (a.stock <= 0 ? ' disabled' : '') + '>Vender</button><button type="button" class="btn btn-o btn-chico" data-acc="ingreso" data-id="' + a.id + '">+ Ingreso</button><button type="button" class="btn btn-o btn-chico" data-acc="editarArticulo" data-id="' + a.id + '">Editar</button></div>' +
@@ -946,7 +958,7 @@ function vistaInventario() {
   return '<div class="vista-cab"><div><h1>Inventario</h1><p class="sub">' + S.articulos.length + ' artículos · ' + unidades + ' unidades · ' + C.pesos(valor) + ' a precio de venta</p></div>' +
     '<div class="cab-acc"><button type="button" class="btn btn-p" data-acc="vender">Vender artículo</button><button type="button" class="btn btn-o" data-acc="nuevoArticulo">' + I.mas + 'Nuevo artículo</button></div></div>' +
     (bajos.length ? '<div class="alerta-stock" role="status">' + I.alerta + '<span><b>' + bajos.length + (bajos.length === 1 ? ' artículo con stock bajo: ' : ' artículos con stock bajo: ') + '</b>' + bajos.map((a) => esc(a.nombre) + ' (' + a.stock + ')').join(', ') + '.</span></div>' : '') +
-    '<div class="buscador"><input type="search" data-buscar="inv" value="' + esc(ui.buscarInv) + '" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off"></div>' +
+    '<div class="buscador"><input type="search" data-buscar="inv" value="' + esc(ui.buscarInv) + '" placeholder="Buscar artículo o código" aria-label="Buscar artículo o código" autocomplete="off"></div>' +
     '<div class="grilla-art" id="lista-inv">' + listaInventario() + '</div>' +
     '<section class="tarjeta"><h2 class="h-tarjeta">Últimos ingresos de mercadería</h2>' +
       (entradas.length ? '<ul class="movs">' + entradas.map((e) => { const a = M.art.get(e.articuloId); return '<li class="mov mov-ingreso"><span class="mov-hora">' + C.ddmm(e.fecha) + '</span><span class="mov-det">' + esc(a ? a.nombre : 'Artículo borrado') + '<small>' + (e.costo ? 'Costo ' + C.pesos(e.costo) : 'Sin costo anotado') + (e.nota ? ' · ' + esc(e.nota) : '') + '</small></span><b class="mov-monto">+' + e.cantidad + ' u.</b></li>'; }).join('') + '</ul>' : sinDatos('Sin ingresos anotados.')) +
@@ -957,6 +969,7 @@ function hojaArticulo(a) {
   abrirHoja(a ? 'Editar artículo' : 'Nuevo artículo',
     '<form class="form" novalidate>' +
       '<label class="campo"><span>Nombre</span><input name="nombre" value="' + esc(a ? a.nombre : '') + '" autocomplete="off" autofocus></label>' +
+      '<label class="campo"><span>Código del producto <small>(opcional, el número del código de barras)</small></span><input name="codigo" value="' + esc(a && a.codigo ? a.codigo : '') + '" autocomplete="off" enterkeyhint="next"></label>' +
       '<label class="campo"><span>Categoría</span><input name="categoria" list="cats" value="' + esc(a ? a.categoria : '') + '" autocomplete="off"><datalist id="cats">' + cats.map((c) => '<option value="' + esc(c) + '">').join('') + '</datalist></label>' +
       '<label class="campo"><span>Precio de venta</span><span class="con-peso"><input name="precio" inputmode="numeric" value="' + (a ? miles(a.precio) : '') + '" autocomplete="off"></span></label>' +
       '<div class="dos-col"><label class="campo"><span>Stock actual</span><input name="stock" inputmode="numeric" value="' + (a ? a.stock : '0') + '"></label>' +
@@ -964,12 +977,17 @@ function hojaArticulo(a) {
       '<p class="error" role="alert"></p>' +
       '<button class="btn btn-p btn-ancho btn-grande" type="submit">Guardar</button>' +
     '</form>',
-    (p) => formulario($('form', p), async (f) => {
+    (p) => {
+      const form = $('form', p);
+      // El lector de códigos termina con Enter: en el campo del código solo pasa al siguiente campo.
+      form.codigo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); form.categoria.focus(); } });
+      formulario(form, async (f) => {
       const x = await D.guardarArticulo(Object.assign({ id: a ? a.id : undefined }, f));
       cerrarHoja();
       await refrescar();
       aviso('Artículo guardado: ' + x.nombre + '.');
-    }));
+      });
+    });
 }
 function hojaIngreso(articuloId) {
   const a = M.art.get(articuloId);

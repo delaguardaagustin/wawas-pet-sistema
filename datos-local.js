@@ -457,9 +457,12 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
         const precio = montoValido(a.precio, 'precio', true);
         const minimo = entero(a.minimo, 'minimo');
         const stock = entero(a.stock, 'stock');
+        const codigo = texto(a.codigo).replace(/\s+/g, '');
+        if (codigo.length > 40) throw fallo('El código es muy largo.', 'codigo');
+        if (codigo && e.articulos.some((o) => o.codigo === codigo && o.id !== a.id)) throw fallo('Ese código ya está en otro artículo.', 'codigo');
         let x = a.id && e.articulos.find((o) => o.id === a.id);
         if (!x) { x = { id: uid('a') }; e.articulos.push(x); }
-        Object.assign(x, { nombre, categoria: texto(a.categoria) || 'Otros', precio, minimo, stock });
+        Object.assign(x, { nombre, codigo, categoria: texto(a.categoria) || 'Otros', precio, minimo, stock });
         return x;
       });
     },
