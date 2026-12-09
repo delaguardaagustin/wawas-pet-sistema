@@ -825,7 +825,7 @@ function vistaCaja() {
       '<div class="kpi kpi-neto"><span>Saldo neto</span><b>' + C.pesos(b.neto) + '</b><small>entró menos salió</small></div>' +
     '</div>' +
     (esHoy ? '<div class="fila-botones acciones-caja"><button type="button" class="btn btn-o" data-acc="gasto">' + I.mas + 'Registrar gasto</button><button type="button" class="btn btn-o" data-acc="vender">' + I.mas + 'Vender artículo</button></div>'
-      : '<p class="nota">Está viendo un día pasado. Los cobros, ventas y gastos nuevos se anotan en la caja de hoy.</p>') +
+      : '<p class="nota">Está viendo un día pasado. Las ventas y gastos nuevos se anotan en la caja de hoy; el cobro de una cita queda en la caja del día de su cita.</p>') +
     (esHoy && porCobrar.length ? '<section class="tarjeta por-cobrar"><h2 class="h-tarjeta">Por cobrar (' + porCobrar.length + ')</h2><ul class="lista-cobrar">' + porCobrar.map((c) => {
       const { m, s, w } = citaInfo(c);
       return '<li><span><span><b>' + esc(m.nombre) + '</b> · ' + esc(s.nombre) + '</span><small>' + C.ddmm(c.fecha) + ' ' + c.hora + ' · ' + esc(w.nombre) + '</small></span><button type="button" class="btn btn-p btn-chico" data-acc="cobrar" data-id="' + c.id + '">Cobrar ' + C.pesos(c.precio) + '</button></li>';
