@@ -206,13 +206,20 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
         const mios = new Set(equipo.map((t) => t.id));
         equipo = equipo.concat(otros.filter((t) => !mios.has(t.id)).map((t) => ({ id: t.id, nombre: t.nombre, color: t.color, activo: t.activo, funcion: t.funcion, comision: 0, pagoTipo: '', pagoFijoDia: 0, soloNombre: true })));
       }
+      /* El trabajador no lee la tabla de tutores: solo nombre y teléfono de los tutores con cita hoy, para poder llamarlos. */
+      let tutores = tuts.map(aTutor);
+      if (!esAdmin()) {
+        const deHoy = revisar(await s.rpc('tutores_agenda')) || [];
+        const ya = new Set(tutores.map((t) => t.id));
+        tutores = tutores.concat(deHoy.filter((t) => !ya.has(t.id)).map((t) => ({ id: t.id, nombre: t.nombre, telefono: t.telefono, correo: '', otroContacto: '', notas: '' })));
+      }
       const movimientos = movs.map(aMovimiento);
       const cobros = new Map(movimientos.filter((m) => m.origen === 'servicio' && m.citaId).map((m) => [m.citaId, m]));
       return {
         config: aConfig(revisar(cfg) || {}),
         trabajadores: equipo,
         servicios: servs.map(aServicio),
-        tutores: tuts.map(aTutor),
+        tutores,
         mascotas: mascs.map(aMascota),
         citas: citas.map((f) => aCita(f, cobros)),
         movimientos,
