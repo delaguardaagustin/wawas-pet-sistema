@@ -27,6 +27,13 @@ const esTrab = () => !!(D && D.rol === 'trabajador');
 const VISTAS_TRAB = new Set(['agenda', 'mascota', 'comisiones']);
 const SOLO_ADMIN = new Set(['agendar', 'agendarEn', 'editarCita', 'cobrar', 'finalizarSinCobro', 'anularMov', 'nuevoTutor', 'editarTutor',
   'nuevaMascota', 'editarMascota', 'gasto', 'vender', 'ingreso', 'nuevoArticulo', 'editarArticulo', 'pagar', 'editarTrab', 'editarServ', 'reiniciar']);
+/* El trabajador ve la agenda de todos desde hoy, pero solo mueve el estado de SUS citas. */
+const miTrab = () => (D && D.perfil && D.perfil.trabajadorId) || '';
+const esMia = (c) => !esTrab() || (!!miTrab() && (c.trabajadorId === miTrab() || c.ayudanteId === miTrab()));
+/* «Por cobrar» solo lo ve la administración (el trabajador no ve los cobros de los demás). */
+const porCobrar = (c) => !esTrab() && c.estado === 'finalizada' && !c.cobro;
+/* El trabajador completa la ficha de las mascotas que atiende hoy. */
+const atiendeHoy = (mascotaId) => S.citas.some((c) => c.mascotaId === mascotaId && c.fecha === C.hoy() && esMia(c) && c.estado !== 'cancelada' && c.estado !== 'no_vino');
 /* Cita que ya no cuenta: cancelada o la mascota no vino. */
 const inactiva = (c) => c.estado === 'cancelada' || c.estado === 'no_vino';
 const faltas = (mascotaId) => S.citas.filter((c) => c.mascotaId === mascotaId && c.estado === 'no_vino').length;
@@ -197,11 +204,11 @@ function filtroTrabajadoras() {
 function resumenCitas(lista) {
   const n = (e) => lista.filter((c) => c.estado === e).length;
   const activas = lista.filter((c) => !inactiva(c)).length;
-  const porCobrar = lista.filter((c) => c.estado === 'finalizada' && !c.cobro).length;
+  const nPorCobrar = lista.filter(porCobrar).length;
   const partes = [activas + (activas === 1 ? ' cita' : ' citas')];
   if (n('finalizada')) partes.push(n('finalizada') + ' finalizada' + (n('finalizada') > 1 ? 's' : ''));
   if (n('atencion')) partes.push(n('atencion') + ' en atención');
-  if (porCobrar) partes.push(porCobrar + ' por cobrar');
+  if (nPorCobrar) partes.push(nPorCobrar + ' por cobrar');
   if (n('cancelada')) partes.push(n('cancelada') + ' cancelada' + (n('cancelada') > 1 ? 's' : ''));
   if (n('no_vino')) partes.push(n('no_vino') + ' no vino');
   return partes.join(' · ');
@@ -209,6 +216,7 @@ function resumenCitas(lista) {
 function accionRapida(c) {
   const { t } = citaInfo(c);
   if (esTrab()) {
+    if (!esMia(c)) return '';
     if (c.estado === 'agendada') return '<div class="cita-acc"><button type="button" class="btn btn-o" data-acc="estado" data-id="' + c.id + '" data-estado="atencion">Iniciar atención</button></div>';
     if (c.estado === 'atencion') return '<div class="cita-acc"><button type="button" class="btn btn-p" data-acc="estado" data-id="' + c.id + '" data-estado="finalizada">Terminé</button></div>';
     return '';
@@ -238,7 +246,7 @@ function tarjetaCita(c) {
         '<span class="cita-meta"><span class="trab-pt"><i class="punto"></i>' + esc(w.nombre) + '</span><span>' + esc(t.nombre) + '</span></span>' +
         (alertas(m).length ? '<span class="cita-alertas">' + chipsAlerta(m) + '</span>' : '') +
       '</span>' +
-      '<span class="estado est-' + c.estado + '">' + C.NOMBRE_ESTADO[c.estado] + (c.estado === 'finalizada' && !c.cobro ? ' · por cobrar' : '') + '</span>' +
+      '<span class="estado est-' + c.estado + '">' + C.NOMBRE_ESTADO[c.estado] + (porCobrar(c) ? ' · por cobrar' : '') + '</span>' +
     '</button>' + accionRapida(c) +
   '</article>';
 }
@@ -270,14 +278,14 @@ function agendaSemana(dias) {
       const n = citasDelDia(d).filter((c) => !inactiva(c)).length;
       return '<button type="button" class="gs-dia' + (d === hoy ? ' es-hoy' : '') + '" data-acc="agVerDia" data-fecha="' + d + '" title="Ver el día por horas"><b>' + C.nombreDiaCorto(d) + ' ' + C.ddmm(d) + '</b><small>' + n + (n === 1 ? ' cita' : ' citas') + '</small></button>';
     }).join('') +
-    trabs.map((t) => '<div class="gs-trab" style="--tc:' + esc(t.color) + '"><i class="punto"></i><b>' + esc(t.nombre) + '</b><small>' + (t.pagoTipo === 'fijo' ? 'fijo ' + C.pesos(t.pagoFijoDia) : t.comision + ' %') + '</small></div>' +
+    trabs.map((t) => '<div class="gs-trab" style="--tc:' + esc(t.color) + '"><i class="punto"></i><b>' + esc(t.nombre) + '</b><small>' + (esTrab() ? '' : t.pagoTipo === 'fijo' ? 'fijo ' + C.pesos(t.pagoFijoDia) : t.comision + ' %') + '</small></div>' +
       dias.map((d) => {
         const lista = citasDelDia(d, t.id);
         return '<div class="gs-celda' + (d === hoy ? ' es-hoy' : '') + '" data-acc="agendarEn" data-fecha="' + d + '" data-trab="' + t.id + '">' +
           lista.map((c) => {
             const { m, s } = citaInfo(c);
             return '<button type="button" class="mchip est-' + c.estado + '" style="--tc:' + esc(t.color) + '" data-acc="verCita" data-id="' + c.id + '" title="' + esc(c.hora + ' ' + m.nombre + ' · ' + s.nombre + ' · ' + C.NOMBRE_ESTADO[c.estado]) + '">' +
-              '<span class="mchip-l1"><b>' + c.hora + '</b> ' + esc(m.nombre) + '</span><small>' + esc(s.nombre) + '</small><span class="mchip-est">' + C.NOMBRE_ESTADO[c.estado] + (c.estado === 'finalizada' && !c.cobro ? ' · por cobrar' : '') + '</span></button>';
+              '<span class="mchip-l1"><b>' + c.hora + '</b> ' + esc(m.nombre) + '</span><small>' + esc(s.nombre) + '</small><span class="mchip-est">' + C.NOMBRE_ESTADO[c.estado] + (porCobrar(c) ? ' · por cobrar' : '') + '</span></button>';
           }).join('') +
           '<span class="gs-agregar" aria-hidden="true">+</span></div>';
       }).join('')).join('') +
@@ -315,7 +323,7 @@ function agendaDia(fecha) {
           const top = (C.aMin(c.hora) - ini) / 30;
           const alto = (c.duracion || 60) / 30;
           return '<button type="button" class="dchip est-' + c.estado + '" style="--tc:' + esc(t.color) + ';top:calc(var(--slot) * ' + top + ' + 1px);height:calc(var(--slot) * ' + alto + ' - 3px);left:calc(' + (carril[i] * 100 / n) + '% + 3px);width:calc(' + (100 / n) + '% - 6px)" data-acc="verCita" data-id="' + c.id + '">' +
-            '<span class="dchip-l1"><b>' + c.hora + '</b> ' + esc(m.nombre) + ' ' + chipsAlerta(m) + '</span><small>' + esc(s.nombre) + ' · ' + C.NOMBRE_ESTADO[c.estado] + (c.estado === 'finalizada' && !c.cobro ? ' · por cobrar' : '') + '</small></button>';
+            '<span class="dchip-l1"><b>' + c.hora + '</b> ' + esc(m.nombre) + ' ' + chipsAlerta(m) + '</span><small>' + esc(s.nombre) + ' · ' + C.NOMBRE_ESTADO[c.estado] + (porCobrar(c) ? ' · por cobrar' : '') + '</small></button>';
         }).join('') + '</div>';
     }).join('') +
     '</div></div>';
@@ -334,7 +342,7 @@ function vistaAgenda() {
         '<button type="button" class="btn btn-p" data-acc="agendar">' + I.mas + 'Agendar</button>' +
       '</div>' +
     '</div>' +
-    (esTrab() ? '' : filtroTrabajadoras()) +
+    filtroTrabajadoras() +
     '<div class="ag-movil">' + agendaMovil(dias) + '</div>' +
     '<div class="ag-escritorio">' + (ui.modo === 'semana' ? agendaSemana(dias) : agendaDia(ui.fecha)) + '</div>';
 }
@@ -354,7 +362,8 @@ function hojaCita(id) {
   const { m, t, s, w } = citaInfo(c);
   const trab = esTrab();
   const cobro = trab ? '' : c.cobro
-    ? '<div class="cobrado">' + I.check + '<span>Cobrado <b>' + C.pesos(c.cobro.monto) + '</b> en ' + esc(C.NOMBRE_METODO[c.cobro.metodo].toLowerCase()) + ' el ' + C.ddmm(c.cobro.fecha) + ' a las ' + c.cobro.hora + '.</span><button type="button" class="btn-link" data-acc="anularMov" data-id="' + c.cobro.movId + '">Anular cobro</button></div>'
+    ? '<div class="cobrado">' + I.check + '<span>Cobrado <b>' + C.pesos(c.cobro.monto) + '</b> en ' + esc(C.NOMBRE_METODO[c.cobro.metodo].toLowerCase()) + ' el ' + C.ddmm(c.cobro.fecha) + ' a las ' + c.cobro.hora + '.</span><button type="button" class="btn-link" data-acc="anularMov" data-id="' + c.cobro.movId + '">Anular cobro</button></div>' +
+      '<p class="nota">Para corregir quién la atendió o el servicio: anule el cobro, cambie la cita y cóbrela de nuevo. El cobro vuelve a la caja del día de la cita.</p>'
     : (!inactiva(c) ? '<button type="button" class="btn btn-p btn-ancho btn-grande" data-acc="cobrar" data-id="' + c.id + '">' + I.caja + (c.estado === 'finalizada' ? 'Cobrar ' : 'Finalizar y cobrar ') + C.pesos(c.precio) + '</button>' : '');
   abrirHoja(m.nombre + ' · ' + C.nombreDiaCorto(c.fecha) + ' ' + C.ddmm(c.fecha) + ' ' + c.hora,
     '<div class="det-masc">' +
@@ -372,7 +381,9 @@ function hojaCita(id) {
       (c.notas ? '<div class="ancho"><dt>Notas</dt><dd>' + esc(c.notas) + '</dd></div>' : '') +
     '</dl>' +
     '<h3 class="h-sec">Estado</h3>' +
-    '<div class="seg seg-estado" role="group" aria-label="Estado de la cita">' + C.ESTADOS.filter((e) => !trab || e.id === c.estado || (c.estado === 'agendada' && (e.id === 'atencion' || e.id === 'finalizada')) || (c.estado === 'atencion' && e.id === 'finalizada')).map((e) => '<button type="button" class="se-' + e.id + '" data-acc="estado" data-id="' + c.id + '" data-estado="' + e.id + '" aria-pressed="' + (c.estado === e.id) + '">' + e.nombre + '</button>').join('') + '</div>' +
+    (trab && !esMia(c) ? '<p class="nota">Esta cita la atiende ' + esc(w.nombre) + '. Solo quien la atiende puede cambiar su estado.</p>' : '') +
+    (trab && esMia(c) && c.fecha === C.hoy() && !inactiva(c) ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="fichaTec" data-id="' + m.id + '">Anotar en la ficha de ' + esc(m.nombre) + '</button></div>' : '') +
+    '<div class="seg seg-estado" role="group" aria-label="Estado de la cita">' + C.ESTADOS.filter((e) => (trab && !esMia(c)) ? e.id === c.estado : !trab || e.id === c.estado || (c.estado === 'agendada' && (e.id === 'atencion' || e.id === 'finalizada')) || (c.estado === 'atencion' && e.id === 'finalizada')).map((e) => '<button type="button" class="se-' + e.id + '" data-acc="estado" data-id="' + c.id + '" data-estado="' + e.id + '" aria-pressed="' + (c.estado === e.id) + '">' + e.nombre + '</button>').join('') + '</div>' +
     cobro +
     (!c.cobro && !trab ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="editarCita" data-id="' + c.id + '">Cambiar día, hora o servicio</button></div>' : '') +
     '<h3 class="h-sec">Últimas atenciones de ' + esc(m.nombre) + '</h3>' + historialMini(m.id, 3, c.id),
@@ -387,9 +398,18 @@ function hojaCobro(id) {
   const c = S.citas.find((x) => x.id === id);
   if (!c) return;
   const { m, s, w } = citaInfo(c);
+  /* Extras que se suman al cobro (colorimetría): los servicios cuyo nombre parte con «Colorimetría». */
+  const extras = serviciosActivos().filter((x) => /^colorimetr/i.test(x.nombre) && x.id !== c.servicioId)
+    .map((x) => ({ id: x.id, nombre: x.nombre.replace(/^colorimetr[ií]a\s*·?\s*/i, ''), precio: Number((x.precios || {})[m.tamano]) || 0 }))
+    .filter((x) => x.precio > 0);
+  const pasada = c.fecha < C.hoy();
   abrirHoja('Cobrar · ' + m.nombre,
     '<form class="form" novalidate>' +
       '<p class="resumen-cobro"><b>' + esc(s.nombre) + '</b> para ' + esc(m.nombre) + ' · atendió <span class="trab-pt" style="--tc:' + esc(w.color) + '"><i class="punto"></i>' + esc(w.nombre) + '</span></p>' +
+      (pasada ? '<p class="nota">Esta cita fue el ' + esc(C.nombreDia(c.fecha).toLowerCase()) + ' ' + C.ddmm(c.fecha) + ': el cobro queda en la caja de ese día.</p>' : '') +
+      (extras.length ? '<fieldset class="campo"><legend>Colorimetría <small>(se suma al monto)</small></legend><div class="opciones">' +
+        extras.map((x) => '<label class="opcion"><input type="checkbox" name="extra" value="' + x.id + '" data-precio="' + x.precio + '" data-nombre="' + esc(x.nombre) + '"><span>' + esc(x.nombre) + ' · ' + C.pesos(x.precio) + '</span></label>').join('') +
+        '</div></fieldset>' : '') +
       '<label class="campo"><span>Monto cobrado</span><span class="con-peso"><input name="monto" inputmode="numeric" autocomplete="off" value="' + miles(c.precio) + '" required></span></label>' +
       '<label class="campo"><span>Retiro a domicilio <small>(aparte, si hubo)</small></span><span class="con-peso"><input name="retiro" inputmode="numeric" autocomplete="off" placeholder="0"></span></label>' +
       '<fieldset class="campo"><legend>Método de pago</legend>' + opcionesMetodo() + '</fieldset>' +
@@ -409,22 +429,31 @@ function hojaCobro(id) {
           : 'Para ' + esc(w.nombre) + ' (' + w.comision + ' %): <b>' + C.pesos(com) + '</b> · Para la peluquería: <b>' + C.pesos(n - com) + '</b>';
       };
       form.monto.addEventListener('input', reparto);
+      // Marcar o desmarcar un extra suma o resta su precio al monto (el monto se puede seguir cambiando a mano).
+      $$('input[name="extra"]', form).forEach((ch) => ch.addEventListener('change', () => {
+        const n = C.leerMonto(form.monto.value);
+        const base = Number.isFinite(n) ? n : 0;
+        const delta = Number(ch.dataset.precio) * (ch.checked ? 1 : -1);
+        form.monto.value = miles(Math.max(0, base + delta));
+        reparto();
+      }));
       reparto();
       formulario(form, async (f) => {
+        const extra = $$('input[name="extra"]:checked', form).map((ch) => 'colorimetría ' + ch.dataset.nombre).join(', ');
         // El retiro a domicilio se anota como otro ingreso: no da comisión.
         const ret = String(f.retiro || '').trim() ? C.leerMonto(f.retiro) : 0;
         if (!(Number.isFinite(ret) && ret >= 0)) { const e = new Error('Escriba el monto del retiro o déjelo vacío.'); e.campo = 'retiro'; throw e; }
-        const r = await D.cobrarCita(c.id, { monto: f.monto, metodo: f.metodo });
+        const r = await D.cobrarCita(c.id, { monto: f.monto, metodo: f.metodo, extra });
         let ext = '';
         if (ret > 0) {
           try {
-            await D.registrarIngreso({ monto: ret, metodo: f.metodo, detalle: 'Retiro a domicilio · ' + m.nombre });
+            await D.registrarIngreso({ monto: ret, metodo: f.metodo, detalle: 'Retiro a domicilio · ' + m.nombre, fecha: r.movimiento.fecha });
             ext = ' Retiro a domicilio: ' + C.pesos(ret) + ' aparte.';
           } catch (e) { ext = ' OJO: el retiro no se pudo anotar (' + (e.message || 'error') + '). Anótelo de nuevo.'; }
         }
         cerrarHoja();
         await refrescar();
-        aviso('Cobrado ' + C.pesos(r.movimiento.monto) + ' en ' + C.NOMBRE_METODO[r.movimiento.metodo].toLowerCase() + '. Ya está en la caja de hoy.' + ext);
+        aviso('Cobrado ' + C.pesos(r.movimiento.monto) + ' en ' + C.NOMBRE_METODO[r.movimiento.metodo].toLowerCase() + '. Ya está en la caja ' + (r.movimiento.fecha === C.hoy() ? 'de hoy' : 'del ' + C.ddmm(r.movimiento.fecha)) + '.' + ext);
       });
     });
 }
@@ -658,7 +687,8 @@ function vistaMascota() {
   const trab = esTrab();
   return (trab ? '<a class="volver" href="#agenda">' + I.izq + 'Agenda</a>' : '<a class="volver" href="#tutor/' + t.id + '">' + I.izq + esc(t.nombre || 'Tutor') + '</a>') +
     '<div class="vista-cab"><div class="titulo-masc"><span class="det-icono grande">' + iconoEspecie(m) + '</span><div><h1>' + esc(m.nombre) + '</h1><p class="sub">' + esc([m.especie === 'gato' ? 'Gato' : 'Perro', m.raza, C.NOMBRE_TAMANO[m.tamano], m.peso ? String(m.peso).replace('.', ',') + ' kg' : ''].filter(Boolean).join(' · ')) + '</p></div></div>' +
-    (trab ? '' : '<div class="cab-acc"><button type="button" class="btn btn-p" data-acc="agendar" data-masc="' + m.id + '">' + I.mas + 'Agendar</button><button type="button" class="btn btn-o" data-acc="editarMascota" data-id="' + m.id + '">Editar ficha</button></div>') + '</div>' +
+    (trab ? (atiendeHoy(m.id) ? '<div class="cab-acc"><button type="button" class="btn btn-p" data-acc="fichaTec" data-id="' + m.id + '">Anotar en la ficha</button></div>' : '')
+      : '<div class="cab-acc"><button type="button" class="btn btn-p" data-acc="agendar" data-masc="' + m.id + '">' + I.mas + 'Agendar</button><button type="button" class="btn btn-o" data-acc="editarMascota" data-id="' + m.id + '">Editar ficha</button></div>') + '</div>' +
     '<div class="masc-grid">' +
       '<section class="tarjeta">' +
         '<h2 class="h-tarjeta">Ficha técnica</h2>' +
@@ -731,6 +761,30 @@ function hojaMascota(m, tutorId) {
       if (!m) location.hash = '#mascota/' + x.id;
       await refrescar();
       aviso(m ? 'Ficha guardada.' : 'Mascota agregada: ' + x.nombre + '.');
+    }));
+}
+
+/* ---------- Hoja: ficha técnica (la usa el trabajador con las mascotas que atiende hoy) ---------- */
+function hojaFichaTecnica(m) {
+  const radios = (nombre, lista, actual, clase = '') => '<div class="opciones ' + clase + '">' + lista.map((x) => '<label class="opcion' + (nombre === 'comportamiento' ? ' cmp-' + x.id : '') + '"><input type="radio" name="' + nombre + '" value="' + x.id + '"' + (x.id === actual ? ' checked' : '') + '><span>' + esc(x.nombre) + '</span></label>').join('') + '</div>';
+  abrirHoja('Ficha de ' + m.nombre,
+    '<form class="form" novalidate>' +
+      '<div class="dos-col"><label class="campo"><span>Raza</span><input name="raza" value="' + esc(m.raza || '') + '" autocomplete="off"></label>' +
+      '<label class="campo"><span>Peso (kg)</span><input name="peso" inputmode="decimal" value="' + esc(m.peso === '' || m.peso == null ? '' : String(m.peso).replace('.', ',')) + '" autocomplete="off"></label></div>' +
+      '<fieldset class="campo"><legend>Tamaño</legend>' + radios('tamano', C.TAMANOS, m.tamano, 'opciones-3') + '</fieldset>' +
+      '<fieldset class="campo"><legend>Comportamiento</legend>' + radios('comportamiento', C.COMPORTAMIENTOS, m.comportamiento, 'opciones-3') + '</fieldset>' +
+      '<label class="campo"><span>Alergias</span><textarea name="alergias" rows="2" placeholder="Ej.: champú con perfume">' + esc(m.alergias || '') + '</textarea></label>' +
+      '<label class="campo"><span>Condiciones médicas</span><textarea name="medicas" rows="2">' + esc(m.medicas || '') + '</textarea></label>' +
+      '<label class="campo"><span>Preferencias de corte o baño</span><textarea name="preferencias" rows="2">' + esc(m.preferencias || '') + '</textarea></label>' +
+      '<label class="campo"><span>Observaciones</span><textarea name="notas" rows="2">' + esc(m.notas || '') + '</textarea></label>' +
+      '<p class="error" role="alert"></p>' +
+      '<button class="btn btn-p btn-ancho btn-grande" type="submit">Guardar ficha</button>' +
+    '</form>',
+    (p) => formulario($('form', p), async (f) => {
+      await D.guardarFichaTecnica(Object.assign({ id: m.id }, f));
+      cerrarHoja();
+      await refrescar();
+      aviso('Ficha de ' + m.nombre + ' guardada.');
     }));
 }
 
@@ -880,7 +934,7 @@ function hojaVender(articuloId) {
    ============================================================ */
 function vistaComisiones() {
   const f = ui.fechaCom;
-  const r = C.comisionesDia(S.movimientos, S.trabajadores, f);
+  const r = C.comisionesDia(S.movimientos, S.trabajadores.filter((t) => !t.soloNombre), f);
   const T = r.totales;
   const trab = esTrab();
   if (trab) {
@@ -1114,6 +1168,7 @@ const ACC = {
     hojaAgendar({ fecha: b.dataset.fecha, trabajadorId: b.dataset.trab, hora });
   },
   verCita: (b) => hojaCita(b.dataset.id),
+  fichaTec: (b) => { const m = M.masc.get(b.dataset.id); if (m && (!esTrab() || atiendeHoy(m.id))) hojaFichaTecnica(m); },
   editarCita: (b) => hojaAgendar({ cita: S.citas.find((c) => c.id === b.dataset.id) }),
   estado: async (b) => {
     const c = S.citas.find((x) => x.id === b.dataset.id);

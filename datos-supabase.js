@@ -199,11 +199,18 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
         todas(() => s.from('articulos').select('*').order('nombre').order('id')),
         todas(() => s.from('entradas').select('*').gte('fecha', desde).order('fecha', { ascending: false }).order('id'))
       ]);
+      /* El trabajador ve su propia ficha completa y, del resto del equipo, solo nombre y color (para la agenda). */
+      let equipo = trabs.map(aTrabajador);
+      if (!esAdmin()) {
+        const otros = revisar(await s.rpc('equipo_agenda')) || [];
+        const mios = new Set(equipo.map((t) => t.id));
+        equipo = equipo.concat(otros.filter((t) => !mios.has(t.id)).map((t) => ({ id: t.id, nombre: t.nombre, color: t.color, activo: t.activo, funcion: t.funcion, comision: 0, pagoTipo: '', pagoFijoDia: 0, soloNombre: true })));
+      }
       const movimientos = movs.map(aMovimiento);
       const cobros = new Map(movimientos.filter((m) => m.origen === 'servicio' && m.citaId).map((m) => [m.citaId, m]));
       return {
         config: aConfig(revisar(cfg) || {}),
-        trabajadores: trabs.map(aTrabajador),
+        trabajadores: equipo,
         servicios: servs.map(aServicio),
         tutores: tuts.map(aTutor),
         mascotas: mascs.map(aMascota),
@@ -277,6 +284,19 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
       }));
     },
 
+    /* Ficha técnica: la administración siempre; el trabajador, solo de las mascotas que atiende hoy (lo revisa la base). */
+    async guardarFichaTecnica(m) {
+      if (!C.NOMBRE_TAMANO[m.tamano]) throw fallo('Elija el tamaño.', 'tamano');
+      const comportamiento = C.NOMBRE_COMPORTAMIENTO[m.comportamiento] ? m.comportamiento : 'tranquilo';
+      const pesoTxt = texto(m.peso).replace(',', '.');
+      const peso = pesoTxt === '' ? null : Number(pesoTxt);
+      if (peso !== null && (!Number.isFinite(peso) || peso <= 0 || peso > 120)) throw fallo('Escriba el peso en kilos, por ejemplo 7,5.', 'peso');
+      return aMascota(await rpc('guardar_ficha_tecnica', {
+        p_mascota: m.id, p_raza: texto(m.raza), p_tamano: m.tamano, p_peso: peso, p_comportamiento: comportamiento,
+        p_alergias: texto(m.alergias), p_medicas: texto(m.medicas), p_preferencias: texto(m.preferencias), p_notas: texto(m.notas)
+      }));
+    },
+
     /* ---------- Agenda ---------- */
     async guardarCita(c) {
       soloAdmin();
@@ -303,11 +323,12 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
       if (!C.NOMBRE_ESTADO[estado]) throw fallo('Estado desconocido.');
       return aCita(await rpc('cambiar_estado_cita', { p_cita: id, p_estado: estado }));
     },
-    async cobrarCita(id, { monto, metodo }) {
+    /* El cobro entra a la caja del día de la cita si ese día ya pasó (lo decide la base). */
+    async cobrarCita(id, { monto, metodo, extra }) {
       soloAdmin();
       const n = montoValido(monto);
       metodoValido(metodo);
-      const mv = aMovimiento(await rpc('cobrar_cita', { p_cita: id, p_monto: n, p_metodo: metodo }));
+      const mv = aMovimiento(await rpc('cobrar_cita', { p_cita: id, p_monto: n, p_metodo: metodo, p_extra: texto(extra) }));
       const cita = aCita(await una('citas', id, 'La cita'), new Map([[id, mv]]));
       return { cita, movimiento: mv };
     },
@@ -320,11 +341,14 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
       return aMovimiento(await guardarFila('movimientos', null, { tipo: 'egreso', origen: 'gasto', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d }));
     },
     // Otro ingreso que no da comisión (por ejemplo, el retiro a domicilio que se cobra aparte).
-    async registrarIngreso({ monto, metodo, detalle }) {
+    // fecha (opcional): un día anterior, para que el retiro de una cita pasada quede en la caja de ese día.
+    async registrarIngreso({ monto, metodo, detalle, fecha }) {
       soloAdmin();
       const d = texto(detalle);
       if (!d) throw fallo('Escriba de qué es el ingreso.', 'detalle');
-      return aMovimiento(await guardarFila('movimientos', null, { tipo: 'ingreso', origen: 'otro', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d }));
+      const fila = { tipo: 'ingreso', origen: 'otro', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d };
+      if (fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha < C.hoy()) { fila.fecha = fecha; fila.hora = '12:00'; }
+      return aMovimiento(await guardarFila('movimientos', null, fila));
     },
     async pagarTrabajadora({ trabajadorId, dia, monto, metodo }) {
       soloAdmin();

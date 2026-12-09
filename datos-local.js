@@ -51,7 +51,10 @@ const SERVICIOS = [
   { id: 's3', nombre: 'Deslanado', duracion: 90, precios: { chico: 15000, mediano: 20000, grande: 26000 } },
   { id: 's4', nombre: 'Corte higiénico', duracion: 30, precios: { chico: 8000, mediano: 10000, grande: 12000 } },
   { id: 's5', nombre: 'Peluquería de gato', duracion: 90, precios: { chico: 20000, mediano: 24000, grande: 28000 } },
-  { id: 's6', nombre: 'Corte de uñas', duracion: 30, precios: { chico: 4000, mediano: 4000, grande: 5000 } }
+  { id: 's6', nombre: 'Corte de uñas', duracion: 30, precios: { chico: 4000, mediano: 4000, grande: 5000 } },
+  { id: 's7', nombre: 'Colorimetría · 2 orejitas', duracion: 30, precios: { chico: 7000, mediano: 7000, grande: 7000 } },
+  { id: 's8', nombre: 'Colorimetría · cola', duracion: 30, precios: { chico: 4000, mediano: 4000, grande: 4000 } },
+  { id: 's9', nombre: 'Colorimetría · 4 patas', duracion: 30, precios: { chico: 12000, mediano: 12000, grande: 12000 } }
 ];
 
 /* [nombre tutor, correo, otro contacto, [mascotas]]
@@ -355,6 +358,20 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
       });
     },
 
+    /* Ficha técnica (en la demo se entra como administración: siempre se puede). */
+    async guardarFichaTecnica(m) {
+      return cambio(() => {
+        const x = busca('mascotas', m.id, 'La mascota');
+        if (!C.NOMBRE_TAMANO[m.tamano]) throw fallo('Elija el tamaño.', 'tamano');
+        const comportamiento = C.NOMBRE_COMPORTAMIENTO[m.comportamiento] ? m.comportamiento : 'tranquilo';
+        const pesoTxt = texto(m.peso).replace(',', '.');
+        const peso = pesoTxt === '' ? '' : Number(pesoTxt);
+        if (peso !== '' && (!Number.isFinite(peso) || peso <= 0 || peso > 120)) throw fallo('Escriba el peso en kilos, por ejemplo 7,5.', 'peso');
+        Object.assign(x, { raza: texto(m.raza), tamano: m.tamano, peso, comportamiento, alergias: texto(m.alergias), medicas: texto(m.medicas), preferencias: texto(m.preferencias), notas: texto(m.notas) });
+        return x;
+      });
+    },
+
     /* ---------- Agenda ---------- */
     async guardarCita(c) {
       return cambio(() => {
@@ -380,7 +397,7 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
         return c;
       });
     },
-    async cobrarCita(id, { monto, metodo }) {
+    async cobrarCita(id, { monto, metodo, extra }) {
       return cambio(() => {
         const c = busca('citas', id, 'La cita');
         if (c.estado === 'cancelada') throw fallo('La cita está cancelada.');
@@ -390,9 +407,12 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
         const t = busca('trabajadores', c.trabajadorId, 'La trabajadora');
         const serv = e.servicios.find((s) => s.id === c.servicioId);
         const masc = e.mascotas.find((m) => m.id === c.mascotaId);
+        // Cita de un día que ya pasó: el cobro va a la caja de ese día (igual que la base real).
+        const pasada = c.fecha < hoyF();
+        const ext = texto(extra);
         const mv = {
-          id: uid('v'), fecha: hoyF(), hora: horaF(), tipo: 'ingreso', origen: 'servicio', metodo, monto: n,
-          detalle: (serv ? serv.nombre : 'Servicio') + ' · ' + (masc ? masc.nombre : ''), citaId: c.id, trabajadorId: t.id, comisionPct: Number(t.comision) || 0
+          id: uid('v'), fecha: pasada ? c.fecha : hoyF(), hora: pasada ? c.hora : horaF(), tipo: 'ingreso', origen: 'servicio', metodo, monto: n,
+          detalle: (serv ? serv.nombre : 'Servicio') + ' · ' + (masc ? masc.nombre : '') + (ext ? ' · ' + ext : ''), citaId: c.id, trabajadorId: t.id, comisionPct: Number(t.comision) || 0
         };
         e.movimientos.push(mv);
         c.estado = 'finalizada';
@@ -411,11 +431,12 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
         return mv;
       });
     },
-    async registrarIngreso({ monto, metodo, detalle }) {
+    async registrarIngreso({ monto, metodo, detalle, fecha }) {
       return cambio(() => {
         const d = texto(detalle);
         if (!d) throw fallo('Escriba de qué es el ingreso.', 'detalle');
-        const mv = { id: uid('v'), fecha: hoyF(), hora: horaF(), tipo: 'ingreso', origen: 'otro', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d };
+        const antes = fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha < hoyF();
+        const mv = { id: uid('v'), fecha: antes ? fecha : hoyF(), hora: antes ? '12:00' : horaF(), tipo: 'ingreso', origen: 'otro', metodo: metodoValido(metodo), monto: montoValido(monto), detalle: d };
         e.movimientos.push(mv);
         return mv;
       });
