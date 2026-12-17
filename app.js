@@ -32,10 +32,14 @@ const miTrab = () => (D && D.perfil && D.perfil.trabajadorId) || '';
 const esMia = (c) => !esTrab() || (!!miTrab() && (c.trabajadorId === miTrab() || c.ayudanteId === miTrab()));
 /* «Por cobrar» solo lo ve la administración (el trabajador no ve los cobros de los demás). */
 const porCobrar = (c) => !esTrab() && c.estado === 'finalizada' && !c.cobro;
-/* El trabajador completa la ficha de las mascotas que atiende hoy. */
-const atiendeHoy = (mascotaId) => S.citas.some((c) => c.mascotaId === mascotaId && c.fecha === C.hoy() && esMia(c) && c.estado !== 'cancelada' && c.estado !== 'no_vino');
 /* Cita que ya no cuenta: cancelada o la mascota no vino. */
 const inactiva = (c) => c.estado === 'cancelada' || c.estado === 'no_vino';
+/* Quien atiende una cita puede anotar cómo le fue y completar la ficha el mismo día o hasta 7 días después
+   (la base revisa lo mismo); la administración, siempre. */
+const DIAS_ANOTAR = 7;
+const recienteParaAnotar = (c) => c.fecha <= C.hoy() && c.fecha >= C.sumarDias(C.hoy(), -DIAS_ANOTAR);
+const puedeAnotar = (c) => !inactiva(c) && (!esTrab() || (esMia(c) && recienteParaAnotar(c)));
+const atiendeHoy = (mascotaId) => S.citas.some((c) => c.mascotaId === mascotaId && esMia(c) && !inactiva(c) && recienteParaAnotar(c));
 const faltas = (mascotaId) => S.citas.filter((c) => c.mascotaId === mascotaId && c.estado === 'no_vino').length;
 
 /* ---------- Íconos ---------- */
@@ -350,10 +354,10 @@ function vistaAgenda() {
 /* ---------- Hoja: detalle de la cita ---------- */
 function historialMini(mascotaId, n, excluir) {
   const h = historial(mascotaId).filter((c) => c.id !== excluir).slice(0, n);
-  if (!h.length) return sinDatos('Todavía no tiene atenciones anotadas.');
+  if (!h.length) return sinDatos(excluir ? 'No tiene atenciones anteriores a esta.' : 'Todavía no tiene atenciones anotadas.');
   return '<ul class="hist-mini">' + h.map((c) => {
     const { s, w } = citaInfo(c);
-    return '<li><span class="hm-fecha">' + C.ddmm(c.fecha) + '</span><span>' + esc(s.nombre) + ' <small>con ' + esc(w.nombre) + '</small>' + (c.notas ? '<small class="hm-nota">' + esc(c.notas) + '</small>' : '') + '</span><b>' + C.pesos(c.cobro ? c.cobro.monto : c.precio) + '</b></li>';
+    return '<li><span class="hm-fecha">' + C.ddmm(c.fecha) + '</span><span>' + esc(s.nombre) + ' <small>con ' + esc(w.nombre) + '</small>' + (c.notas ? '<small class="hm-nota">' + esc(c.notas) + '</small>' : '') + (c.observaciones ? '<small class="hm-nota">Cómo le fue: ' + esc(c.observaciones) + '</small>' : '') + '</span><b>' + C.pesos(c.cobro ? c.cobro.monto : c.precio) + '</b></li>';
   }).join('') + '</ul>';
 }
 function hojaCita(id) {
@@ -382,11 +386,14 @@ function hojaCita(id) {
     '</dl>' +
     '<h3 class="h-sec">Estado</h3>' +
     (trab && !esMia(c) ? '<p class="nota">Esta cita la atiende ' + esc(w.nombre) + '. Solo quien la atiende puede cambiar su estado.</p>' : '') +
-    (trab && esMia(c) && c.fecha === C.hoy() && !inactiva(c) ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="fichaTec" data-id="' + m.id + '">Anotar en la ficha de ' + esc(m.nombre) + '</button></div>' : '') +
+    (trab && puedeAnotar(c) ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="fichaTec" data-id="' + m.id + '">Anotar en la ficha de ' + esc(m.nombre) + '</button></div>' : '') +
     '<div class="seg seg-estado" role="group" aria-label="Estado de la cita">' + C.ESTADOS.filter((e) => (trab && !esMia(c)) ? e.id === c.estado : !trab || e.id === c.estado || (c.estado === 'agendada' && (e.id === 'atencion' || e.id === 'finalizada')) || (c.estado === 'atencion' && e.id === 'finalizada')).map((e) => '<button type="button" class="se-' + e.id + '" data-acc="estado" data-id="' + c.id + '" data-estado="' + e.id + '" aria-pressed="' + (c.estado === e.id) + '">' + e.nombre + '</button>').join('') + '</div>' +
     cobro +
     (!c.cobro && !trab ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="editarCita" data-id="' + c.id + '">Cambiar día, hora o servicio</button></div>' : '') +
-    '<h3 class="h-sec">Últimas atenciones de ' + esc(m.nombre) + '</h3>' + historialMini(m.id, 3, c.id),
+    '<h3 class="h-sec">Cómo le fue</h3>' +
+    (c.observaciones ? '<p class="pref">' + esc(c.observaciones) + '</p>' : (puedeAnotar(c) ? '' : sinDatos('Sin observaciones de esta atención.'))) +
+    (puedeAnotar(c) ? '<div class="fila-botones"><button type="button" class="btn btn-o" data-acc="anotarAtencion" data-id="' + c.id + '">' + (c.observaciones ? 'Cambiar lo anotado' : 'Anotar cómo se portó y observaciones') + '</button></div>' : '') +
+    '<h3 class="h-sec">Atenciones anteriores de ' + esc(m.nombre) + '</h3>' + historialMini(m.id, 3, c.id),
     null, { tipo: 'cita', id });
 }
 
@@ -643,7 +650,7 @@ function filaCita(c, conMascota) {
   const { m, s, w } = citaInfo(c);
   return '<li class="fila-cita est-' + c.estado + '"><button type="button" data-acc="verCita" data-id="' + c.id + '">' +
     '<span class="fc-fecha"><b>' + C.ddmm(c.fecha) + '</b><small>' + C.nombreDiaCorto(c.fecha) + ' ' + c.hora + '</small></span>' +
-    '<span class="fc-det">' + (conMascota ? '<b>' + esc(m.nombre) + '</b> · ' : '') + esc(s.nombre) + '<small>con ' + esc(w.nombre) + (c.notas ? ' · ' + esc(c.notas) : '') + '</small></span>' +
+    '<span class="fc-det">' + (conMascota ? '<b>' + esc(m.nombre) + '</b> · ' : '') + esc(s.nombre) + '<small>con ' + esc(w.nombre) + (c.notas ? ' · ' + esc(c.notas) : '') + '</small>' + (c.observaciones ? '<small>Cómo le fue: ' + esc(c.observaciones) + '</small>' : '') + '</span>' +
     '<span class="fc-der"><b>' + C.pesos(c.cobro ? c.cobro.monto : c.precio) + '</b><span class="estado est-' + c.estado + '">' + (c.cobro ? esc(C.NOMBRE_METODO[c.cobro.metodo]) : C.NOMBRE_ESTADO[c.estado]) + '</span></span>' +
   '</button></li>';
 }
@@ -761,6 +768,24 @@ function hojaMascota(m, tutorId) {
       if (!m) location.hash = '#mascota/' + x.id;
       await refrescar();
       aviso(m ? 'Ficha guardada.' : 'Mascota agregada: ' + x.nombre + '.');
+    }));
+}
+
+/* ---------- Hoja: cómo le fue en la atención (la anota quien atiende) ---------- */
+function hojaAtencion(c) {
+  const { m } = citaInfo(c);
+  abrirHoja('Cómo le fue a ' + m.nombre,
+    '<form class="form" novalidate>' +
+      '<p class="nota">' + esc(C.nombreDia(c.fecha)) + ' ' + C.ddmm(c.fecha) + ' a las ' + c.hora + '. Queda en el historial de ' + esc(m.nombre) + ' y lo ve la administración.</p>' +
+      '<label class="campo"><span>Cómo se portó y observaciones</span><textarea name="texto" rows="4" maxlength="1000" placeholder="Ej.: se portó bien en el baño; nervioso con el secador; tenía nudos en las patas" autofocus>' + esc(c.observaciones || '') + '</textarea></label>' +
+      '<p class="error" role="alert"></p>' +
+      '<button class="btn btn-p btn-ancho btn-grande" type="submit">Guardar</button>' +
+    '</form>',
+    (p) => formulario($('form', p), async (f) => {
+      await D.anotarAtencion(c.id, f.texto);
+      await refrescar();
+      hojaCita(c.id);
+      aviso('Anotado en la atención de ' + m.nombre + '.');
     }));
 }
 
@@ -1168,6 +1193,7 @@ const ACC = {
     hojaAgendar({ fecha: b.dataset.fecha, trabajadorId: b.dataset.trab, hora });
   },
   verCita: (b) => hojaCita(b.dataset.id),
+  anotarAtencion: (b) => { const c = S.citas.find((x) => x.id === b.dataset.id); if (c && puedeAnotar(c)) hojaAtencion(c); },
   fichaTec: (b) => { const m = M.masc.get(b.dataset.id); if (m && (!esTrab() || atiendeHoy(m.id))) hojaFichaTecnica(m); },
   editarCita: (b) => hojaAgendar({ cita: S.citas.find((c) => c.id === b.dataset.id) }),
   estado: async (b) => {

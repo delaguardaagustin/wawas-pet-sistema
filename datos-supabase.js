@@ -57,7 +57,7 @@ const aCita = (f, cobros) => {
   return {
     id: f.id, fecha: f.fecha, hora: hhmm(f.hora), duracion: f.duracion_min, mascotaId: f.mascota_id, servicioId: f.servicio_id,
     trabajadorId: f.trabajador_id || '', ayudanteId: f.ayudante_id || '', precio: f.precio, estado: f.estado,
-    retiro: f.retiro_domicilio, notas: f.notas, creada: String(f.creada || '').slice(0, 10),
+    retiro: f.retiro_domicilio, notas: f.notas, observaciones: f.observaciones || '', creada: String(f.creada || '').slice(0, 10),
     cobro: mv ? { movId: mv.id, monto: mv.monto, metodo: mv.metodo, fecha: mv.fecha, hora: mv.hora } : null
   };
 };
@@ -302,6 +302,12 @@ export function crearDatosSupabase(CONFIG, opciones = {}) {
         p_mascota: m.id, p_raza: texto(m.raza), p_tamano: m.tamano, p_peso: peso, p_comportamiento: comportamiento,
         p_alergias: texto(m.alergias), p_medicas: texto(m.medicas), p_preferencias: texto(m.preferencias), p_notas: texto(m.notas)
       }));
+    },
+
+    /* Cómo le fue en la atención: quien la atiende, el mismo día o hasta 7 días después; la administración siempre (lo revisa la base). */
+    async anotarAtencion(id, txt) {
+      const r = await rpc('anotar_atencion', { p_cita: id, p_texto: texto(txt).slice(0, 1000) });
+      return aCita(r);
     },
 
     /* ---------- Agenda ---------- */

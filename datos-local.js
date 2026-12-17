@@ -372,6 +372,15 @@ export function crearDatosLocal({ almacen = globalThis.localStorage, ahora = () 
       });
     },
 
+    /* Cómo le fue en la atención (en la demo se entra como administración: siempre se puede). */
+    async anotarAtencion(id, txt) {
+      return cambio(() => {
+        const x = busca('citas', id, 'La cita');
+        x.observaciones = texto(txt).slice(0, 1000);
+        return x;
+      });
+    },
+
     /* ---------- Agenda ---------- */
     async guardarCita(c) {
       return cambio(() => {
